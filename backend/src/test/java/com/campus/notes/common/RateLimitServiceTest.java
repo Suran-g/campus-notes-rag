@@ -9,7 +9,8 @@
  * 4. 字符串键用例验证登录按用户名、验证码按 IP 分别计数互不干扰；注册用例验证 10 次/小时窗口到期后恢复；
  *    Long 重载用例验证与等值字符串键共用计数，既有 AI/RAG 调用语义不变。
  * 5. 容量/清理用例验证 maxEntries 限制、过期窗口惰性清理且区分各 Action 窗口长度；isLimited 用例验证查询不推进计数、过期后复位。
- * 6. 内部静态类 MutableClock 继承 Clock，仅实现 getZone / withZone / instant，通过 advance 方法手动前移时间，避免测试中 sleep。
+ * 6. 复合方法 anyLimitedAndRecord 用例验证：多桶判定任一命中即拒绝且不推进计数；未命中时 record=true 对每个桶各记 1 次、record=false 不推进计数；键与动作长度不一致抛 IllegalArgumentException。
+ * 7. 内部静态类 MutableClock 继承 Clock，仅实现 getZone / withZone / instant，通过 advance 方法手动前移时间，避免测试中 sleep。
  */
 package com.campus.notes.common;
 
@@ -137,6 +138,79 @@ class RateLimitServiceTest {
         clock.advance(Duration.ofMinutes(2));
         assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
         assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+    }
+
+    @Test
+    void anyLimitedAndRecordChecksAllBucketsAndRecordsEachWhenNotLimited() {
+        MutableClock clock = new MutableClock(START);
+        RateLimitService limiter = new RateLimitService(clock);
+        String[] keys = {"login:ip:1.2.3.4", "login:name:alice"};
+        Action[] actions = {Action.LOGIN, Action.LOGIN_NAME};
+
+        // 未命中：record=false 只检查，不推进任何桶
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, false)).isFalse();
+        assertThat(limiter.trackedKeyCount()).isZero();
+
+        // record=true 在同一把锁内对两个桶各记 1 次
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, true)).isFalse();
+        assertThat(limiter.trackedKeyCount()).isEqualTo(2);
+        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:name:alice", Action.LOGIN_NAME)).isFalse();
+    }
+
+    @Test
+    void anyLimitedAndRecordRejectsWhenAnyBucketIsLimitedWithoutRecordingOthers() {
+        MutableClock clock = new MutableClock(START);
+        RateLimitService limiter = new RateLimitService(clock);
+
+        // 预先打满 IP 快桶（10 次/分钟）
+        for (int i = 0; i < 10; i++) {
+            assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+        }
+
+        String[] keys = {"login:ip:1.2.3.4", "login:name:alice"};
+        Action[] actions = {Action.LOGIN, Action.LOGIN_NAME};
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, true)).isTrue();
+        // 任一桶命中即拒绝，其余桶不推进计数
+        assertThat(limiter.isLimited("login:name:alice", Action.LOGIN_NAME)).isFalse();
+
+        // 1 小时后 IP 桶过期被清理，name 桶从未被写入
+        clock.advance(Duration.ofMinutes(61));
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, false)).isFalse();
+        assertThat(limiter.trackedKeyCount()).isZero();
+    }
+
+    @Test
+    void anyLimitedAndRecordRespectsPerActionWindows() {
+        MutableClock clock = new MutableClock(START);
+        RateLimitService limiter = new RateLimitService(clock);
+        String[] keys = {"login:ip:1.2.3.4", "login:name:alice"};
+        Action[] actions = {Action.LOGIN, Action.LOGIN_NAME};
+
+        // 直接打满 name 慢桶（50 次/小时）；复合调用会连带填充 IP 快桶（10 次/分钟），
+        // 因此预填必须绕过复合方法
+        for (int i = 0; i < 50; i++) {
+            assertThat(limiter.tryAcquire("login:name:alice", Action.LOGIN_NAME)).isTrue();
+        }
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, true)).isTrue();
+
+        // 快桶窗口（1 分钟）早已滚动重置，仍被慢桶拦住
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, false)).isTrue();
+
+        clock.advance(Duration.ofMinutes(59));
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, false)).isFalse();
+    }
+
+    @Test
+    void anyLimitedAndRecordRejectsMismatchedKeysAndActions() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                limiter.anyLimitedAndRecord(new String[]{"k1", "k2"},
+                        new Action[]{Action.LOGIN}, true))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static final class MutableClock extends Clock {
