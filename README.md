@@ -15,7 +15,7 @@
 - `[[笔记标题]]` 双链、断链提示、出链/反链
 - 知识图谱（ECharts 力导向图，节点点击跳转笔记）
 - RAG 语义检索（Ollama embedding + Java 余弦相似度）与索引设置页
-- AI 问答（RAG Top-K + DeepSeek/GLM Prompt，带来源引用）
+- AI 问答（RAG Top-K + DeepSeek/GLM Prompt，带来源引用；对话按会话保存，可从「历史会话」查看和继续）
 - 课程资料上传/列表/下载/删除（本地存储、用户隔离）
 
 ## 技术栈

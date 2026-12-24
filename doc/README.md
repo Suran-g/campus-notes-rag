@@ -11,7 +11,7 @@
 | 本文件 | 项目总览、本地启动、常用命令、启动故障速查 | 所有人，先读这个 |
 | [01-architecture.md](01-architecture.md) | 分层与包结构、请求链路、核心业务流程、并发与一致性、工程约定、已知限制 | 后端开发、测试 |
 | [02-api-and-error.md](02-api-and-error.md) | 环境地址、认证方式、统一响应体、接口清单与示例、错误码、限流与字段约束 | 前端、测试、外部调用方 |
-| [03-database.md](03-database.md) | ER 关系、9 张表结构、索引与主键策略、软删除与乐观锁、Flyway 变更规范、排查 SQL | 后端开发、DBA、运维 |
+| [03-database.md](03-database.md) | ER 关系、11 张表结构、索引与主键策略、软删除与乐观锁、Flyway 变更规范、排查 SQL | 后端开发、DBA、运维 |
 | [04-middleware-config.md](04-middleware-config.md) | 全部配置项、敏感信息处理、MySQL / Ollama / AI 服务、文件存储、异步与内存态说明 | 开发、运维 |
 | [05-deployment-ops.md](05-deployment-ops.md) | 打包、Docker Compose 发布、CI、JVM 参数、日志监控、回滚与应急预案 | 运维、发布负责人 |
 
@@ -73,7 +73,7 @@ campus-notes-rag/
 │       │   └── CampusNotesApplication.java
 │       ├── main/resources/
 │       │   ├── application.yml
-│       │   └── db/migration/     # Flyway V1–V7
+│       │   └── db/migration/     # Flyway V1–V8
 │       └── test/                 # 31 个测试类，含 3 个 @SpringBootTest 集成测试
 ├── frontend/                     # Vue 3 + Vite
 │   ├── src/api/                  # 与后端一一对应的请求封装
@@ -129,7 +129,7 @@ FLUSH PRIVILEGES;
 docker compose up -d          # 在仓库根目录执行
 ```
 
-它会把 3306 映射到宿主机，库名、账号、密码和 `application.yml` 的默认值一致。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V6`。
+它会把 3306 映射到宿主机，库名、账号、密码和 `application.yml` 的默认值一致。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V8`。
 
 ### 2. 准备 .env
 

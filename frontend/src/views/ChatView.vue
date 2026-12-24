@@ -1,43 +1,44 @@
 <script setup lang="ts">
 import '@/utils/markdownConfig'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Loading, Promotion, Refresh, Search, Setting } from '@element-plus/icons-vue'
+import {
+  ChatDotRound,
+  ChatLineRound,
+  Delete,
+  Loading,
+  Promotion,
+  Refresh,
+  Search,
+  Setting,
+} from '@element-plus/icons-vue'
 import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
-import { askAi } from '@/api/ai'
-import type { AiChatSource } from '@/api/ai'
+import { useChatStore } from '@/stores/chat'
+import type { ChatMessage } from '@/stores/chat'
+import type { AiChatSessionSummary, AiChatSource } from '@/api/ai'
 import { sanitizeAiHtml } from '@/utils/markdown'
-
-interface ChatMessage {
-  id: number
-  role: 'user' | 'assistant'
-  content: string
-  sources: AiChatSource[]
-  status: 'done' | 'error'
-  /** Original question kept on failed answers so the user can retry. */
-  question?: string
-}
 
 const TOP_K_OPTIONS = [3, 5, 10]
 
 const router = useRouter()
+const chat = useChatStore()
 
-const messages = ref<ChatMessage[]>([])
 const question = ref('')
-const topK = ref(5)
-const loading = ref(false)
 const messagesEl = ref<HTMLElement | null>(null)
+const historyOpen = ref(false)
 
-let nextMessageId = 1
+const canSend = computed(() => !chat.asking && question.value.trim().length > 0)
+// Switching or clearing while an answer is in flight would attribute it to the wrong session.
+const canSwitchSession = computed(() => !chat.asking)
 
-const canSend = computed(() => !loading.value && question.value.trim().length > 0)
-
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '问答失败，请稍后重试'
+function formatTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
 function formatScore(score: number): string {
@@ -58,52 +59,12 @@ async function scrollToBottom() {
   if (el) el.scrollTop = el.scrollHeight
 }
 
-async function askQuestion(questionText: string) {
-  loading.value = true
-  await scrollToBottom()
-  try {
-    const response = await askAi(questionText, topK.value)
-    const answer = response.answer?.trim()
-    if (!answer) throw new Error('AI 未返回内容，请稍后重试')
-    messages.value.push({
-      id: nextMessageId++,
-      role: 'assistant',
-      content: answer,
-      sources: response.sources ?? [],
-      status: 'done',
-    })
-  } catch (error) {
-    messages.value.push({
-      id: nextMessageId++,
-      role: 'assistant',
-      content: toMessage(error),
-      sources: [],
-      status: 'error',
-      question: questionText,
-    })
-  } finally {
-    loading.value = false
-    await scrollToBottom()
-  }
-}
-
 async function handleSend() {
-  if (loading.value) return
+  if (!canSend.value) return
   const questionText = question.value.trim()
-  if (!questionText) {
-    ElMessage.warning('请输入问题')
-    return
-  }
-  messages.value.push({
-    id: nextMessageId++,
-    role: 'user',
-    content: questionText,
-    sources: [],
-    status: 'done',
-  })
   question.value = ''
+  await chat.send(questionText)
   await scrollToBottom()
-  await askQuestion(questionText)
 }
 
 function handleComposerEnter(event: KeyboardEvent) {
@@ -115,25 +76,67 @@ function handleComposerEnter(event: KeyboardEvent) {
 }
 
 async function handleRetry(message: ChatMessage) {
-  if (loading.value || !message.question) return
-  const index = messages.value.findIndex((item) => item.id === message.id)
-  if (index !== -1) messages.value.splice(index, 1)
-  await askQuestion(message.question)
+  await chat.retry(message)
+  await scrollToBottom()
 }
 
 async function handleClear() {
-  if (loading.value || messages.value.length === 0) return
+  if (!canSwitchSession.value || !chat.hasMessages) return
+  const deleting = chat.activeSessionId !== null
   try {
-    await ElMessageBox.confirm('清空后无法恢复，确定清空当前对话？', '清空对话', {
-      confirmButtonText: '清空',
+    await ElMessageBox.confirm(
+      deleting ? '将删除当前会话的全部记录并开始新对话，确定继续？' : '清空后无法恢复，确定清空当前对话？',
+      deleting ? '删除当前会话' : '清空对话',
+      { confirmButtonText: deleting ? '删除并新建' : '清空', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  question.value = ''
+  try {
+    await chat.deleteActiveSession()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除会话失败')
+  }
+}
+
+function handleNewSession() {
+  if (!canSwitchSession.value) return
+  chat.startNewSession()
+  historyOpen.value = false
+}
+
+async function handleOpenSession(session: AiChatSessionSummary) {
+  if (!canSwitchSession.value) return
+  if (session.sessionId === chat.activeSessionId) {
+    historyOpen.value = false
+    return
+  }
+  try {
+    await chat.openSession(session.sessionId)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '加载会话失败')
+    return
+  }
+  historyOpen.value = false
+  await scrollToBottom()
+}
+
+async function handleDeleteSession(session: AiChatSessionSummary) {
+  try {
+    await ElMessageBox.confirm(`确定删除会话「${session.title}」？`, '删除会话', {
+      confirmButtonText: '删除',
       cancelButtonText: '取消',
       type: 'warning',
     })
   } catch {
     return
   }
-  messages.value = []
-  question.value = ''
+  try {
+    await chat.deleteSession(session.sessionId)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除会话失败')
+  }
 }
 
 function openSource(source: AiChatSource) {
@@ -147,29 +150,48 @@ function handleOpenSearch() {
 function handleOpenSettings() {
   router.push({ name: 'settings' })
 }
+
+onMounted(async () => {
+  // Coming back from another page restores the session the user was in.
+  void chat.loadSessions()
+  if (chat.activeSessionId) await scrollToBottom()
+})
 </script>
 
 <template>
   <AppLayout fluid>
     <div class="chat-page">
       <div class="fluid-page-header">
-        <PageHeader title="AI 问答">
+        <PageHeader :title="chat.activeSessionId ? 'AI 问答' : '新对话'">
           <template #actions>
             <div class="header-actions">
+              <el-button link type="primary" :icon="ChatDotRound" @click="historyOpen = true">
+                历史会话
+                <span v-if="chat.sessions.length" class="history-count">{{ chat.sessions.length }}</span>
+              </el-button>
+              <el-button
+                link
+                type="primary"
+                :icon="ChatLineRound"
+                :disabled="!canSwitchSession || !chat.activeSessionId"
+                @click="handleNewSession"
+              >
+                新对话
+              </el-button>
               <el-button link type="primary" :icon="Search" @click="handleOpenSearch">
                 语义搜索
               </el-button>
-              <el-button link type="primary" :icon="Setting" @click="handleOpenSettings"
-                >设置</el-button
-              >
+              <el-button link type="primary" :icon="Setting" @click="handleOpenSettings">
+                设置
+              </el-button>
               <el-button
                 link
                 type="danger"
                 :icon="Delete"
-                :disabled="messages.length === 0 || loading"
+                :disabled="!chat.hasMessages || !canSwitchSession"
                 @click="handleClear"
               >
-                清空对话
+                {{ chat.activeSessionId ? '删除当前会话' : '清空对话' }}
               </el-button>
             </div>
           </template>
@@ -178,17 +200,21 @@ function handleOpenSettings() {
 
       <main class="chat-body">
         <section ref="messagesEl" class="chat-messages" aria-live="polite">
-          <div v-if="messages.length === 0 && !loading" class="chat-empty">
+          <div v-if="chat.loadingHistory" class="chat-empty">
+            <el-icon class="is-loading history-loading"><Loading /></el-icon>
+          </div>
+
+          <div v-else-if="chat.messages.length === 0 && !chat.asking" class="chat-empty">
             <el-empty description="基于你的笔记提问，AI 会结合检索结果作答并标注来源">
               <p class="empty-hint">
                 例如：“极限的定义是什么？”或“帮我总结高数笔记的重点。”<br />
-                Enter 发送，Shift+Enter 换行。
+                Enter 发送，Shift+Enter 换行。对话会自动保存，可在「历史会话」中继续。
               </p>
             </el-empty>
           </div>
 
           <div
-            v-for="message in messages"
+            v-for="message in chat.messages"
             :key="message.id"
             class="chat-message"
             :class="`is-${message.role}`"
@@ -209,7 +235,7 @@ function handleOpenSettings() {
                     link
                     type="primary"
                     :icon="Refresh"
-                    :disabled="loading"
+                    :disabled="chat.asking"
                     @click="handleRetry(message)"
                   >
                     重试
@@ -246,7 +272,7 @@ function handleOpenSettings() {
             </div>
           </div>
 
-          <div v-if="loading" class="chat-message is-assistant">
+          <div v-if="chat.asking" class="chat-message is-assistant">
             <div class="message-avatar">AI</div>
             <div class="message-content">
               <div class="assistant-bubble loading-bubble">
@@ -273,7 +299,7 @@ function handleOpenSettings() {
           <div class="composer-footer">
             <div class="composer-settings">
               <span class="topk-label">检索数量</span>
-              <el-select v-model="topK" class="topk-select" aria-label="检索数量">
+              <el-select v-model="chat.topK" class="topk-select" aria-label="检索数量">
                 <el-option
                   v-for="value in TOP_K_OPTIONS"
                   :key="value"
@@ -286,7 +312,7 @@ function handleOpenSettings() {
               class="send-button"
               type="primary"
               :icon="Promotion"
-              :loading="loading"
+              :loading="chat.asking"
               :disabled="!canSend"
               @click="handleSend"
             >
@@ -295,6 +321,53 @@ function handleOpenSettings() {
           </div>
         </footer>
       </main>
+
+      <el-drawer
+        v-model="historyOpen"
+        class="history-drawer"
+        title="历史会话"
+        direction="rtl"
+        size="min(360px, 90vw)"
+      >
+        <div class="history-toolbar">
+          <el-button type="primary" plain :icon="ChatLineRound" :disabled="!canSwitchSession" @click="handleNewSession">
+            新对话
+          </el-button>
+        </div>
+        <div v-if="chat.loadingSessions && chat.sessions.length === 0" class="history-empty">
+          <el-icon class="is-loading"><Loading /></el-icon>
+        </div>
+        <el-empty v-else-if="chat.sessions.length === 0" description="还没有历史会话" :image-size="80" />
+        <ul v-else class="history-list">
+          <li
+            v-for="session in chat.sessions"
+            :key="session.sessionId"
+            class="history-item"
+            :class="{ 'is-active': session.sessionId === chat.activeSessionId }"
+          >
+            <button
+              type="button"
+              class="history-main"
+              :disabled="!canSwitchSession"
+              :title="session.title"
+              @click="handleOpenSession(session)"
+            >
+              <span class="history-title">{{ session.title }}</span>
+              <span class="history-meta">
+                {{ formatTime(session.updatedAt) }} · {{ session.messageCount }} 条
+              </span>
+            </button>
+            <el-button
+              link
+              type="danger"
+              :icon="Delete"
+              :disabled="!canSwitchSession"
+              aria-label="删除会话"
+              @click.stop="handleDeleteSession(session)"
+            />
+          </li>
+        </ul>
+      </el-drawer>
     </div>
   </AppLayout>
 </template>
@@ -475,6 +548,79 @@ function handleOpenSettings() {
 
 .retry-button {
   margin-top: 6px;
+}
+
+.history-count {
+  margin-left: 2px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.history-loading {
+  font-size: 22px;
+  color: var(--el-text-color-secondary);
+}
+
+.history-toolbar {
+  margin-bottom: 12px;
+}
+
+.history-empty {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+  color: var(--el-text-color-secondary);
+}
+
+.history-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 0;
+  border-radius: 8px;
+}
+
+.history-item:hover,
+.history-item.is-active {
+  background: var(--el-fill-color-light);
+}
+
+.history-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.history-main:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.history-title {
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--el-text-color-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-meta {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .loading-bubble {

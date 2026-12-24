@@ -1,6 +1,6 @@
 # 03 数据库设计与规范
 
-后端持久层是 MySQL 8 + MyBatis-Plus，表结构由 Flyway 管理，迁移脚本在 `backend/src/main/resources/db/migration/`。本文写清 9 张表的结构、索引为什么这么建、删除和并发怎么处理，以及改表要守什么规矩。
+后端持久层是 MySQL 8 + MyBatis-Plus，表结构由 Flyway 管理，迁移脚本在 `backend/src/main/resources/db/migration/`。本文写清 11 张表的结构、索引为什么这么建、删除和并发怎么处理，以及改表要守什么规矩。
 
 ## 1. 实例与连接
 
@@ -70,6 +70,8 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 | `note_chunk` | 切块与向量 | `chunk_id` | `uk_note_chunk_note_index(note_id,chunk_index)`、`idx_note_chunk_user`、`idx_note_chunk_note` | V4 |
 | `file_asset` | 资料元数据（文件本体在磁盘） | `file_id` | `uk_file_asset_stored_name`、`idx_file_asset_user_created`、`idx_file_asset_user_sort` | V5、V6 |
 | `ai_setting` | 在线 AI 全局配置覆盖（单行） | `setting_id` | PK / CHECK 单行 | V7 |
+| `chat_session` | AI 问答会话（标题、检索条数） | `session_id` | `idx_chat_session_user_updated` | V8 |
+| `chat_message` | 会话内的提问与回答（含来源 JSON） | `message_id` | `idx_chat_message_session` | V8 |
 
 ## 4. 表结构明细
 
@@ -240,6 +242,35 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 - 该表没有外键；`setting_id` 的 `chk_ai_setting_singleton` 确保只有一行。删除该行即恢复环境变量配置。
 - 明文 Key 不入库、不写日志、不出现在任何接口响应中；加密密钥为 `AI_SETTINGS_ENCRYPTION_KEY`，未配置时回退 `JWT_SECRET`。
 
+### 4.10 chat_session
+
+| 列 | 类型 | 空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `session_id` | BIGINT | 否 | AUTO_INCREMENT | 主键 |
+| `user_id` | BIGINT | 否 | — | 归属用户，外键 `user(user_id)` |
+| `title` | VARCHAR(50) | 否 | — | 首个问题的前 50 字（空白折叠） |
+| `top_k` | INT | 否 | — | 该会话使用的检索条数，重新打开时回填 |
+| `created_at` / `updated_at` | DATETIME | 否 | CURRENT_TIMESTAMP | `updated_at` 每轮问答后由应用更新，列表按它倒序 |
+
+- `idx_chat_session_user_updated(user_id, updated_at DESC, session_id DESC)`：按用户列出会话并按最近活动排序。
+- 每用户最多 50 个会话，超出在新建时拒绝（400），不会自动删除旧会话。
+
+### 4.11 chat_message
+
+| 列 | 类型 | 空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `message_id` | BIGINT | 否 | AUTO_INCREMENT | 主键 |
+| `session_id` | BIGINT | 否 | — | 所属会话，外键 `chat_session(session_id)`，`ON DELETE CASCADE` |
+| `role` | VARCHAR(16) | 否 | — | `user` / `assistant` |
+| `content` | MEDIUMTEXT | 否 | — | 提问原文或回答文本（失败时为错误文案，≤500 字） |
+| `sources` | JSON | 是 | NULL | 回答引用的来源 `[{noteId, title, heading, score}]`，仅展示用 |
+| `status` | VARCHAR(16) | 否 | — | `done` / `error`；`error` 表示该次回答失败、可重试 |
+| `created_at` | DATETIME | 否 | CURRENT_TIMESTAMP | 发送时间 |
+
+- `idx_chat_message_session(session_id, message_id)`：按会话顺序读取消息。
+- 每会话最多 200 条消息；重试会删除原 `status=error` 的 AI 消息再插入新的一对，而不是追加。
+- 删除会话由应用在同一事务内先删消息再删会话；`sources` 里的 `noteId` 不建外键，笔记删除后来源仍可展示为历史记录。
+
 ## 5. 设计约定
 
 ### 主键
@@ -318,7 +349,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 ```sql
 DROP DATABASE IF EXISTS campus_notes;
 CREATE DATABASE campus_notes CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
--- 重启后端，Flyway 会按 V1–V7 重建所有表
+-- 重启后端，Flyway 会按 V1–V8 重建所有表
 ```
 
 开发库被清空后，账号也要重建（`campus` 用户），否则后端连不上。

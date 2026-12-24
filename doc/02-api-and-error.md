@@ -608,6 +608,8 @@ curl -s -X DELETE "http://localhost:8080/api/notes/12?version=4" \
 |---|---|---|---|
 | `question` | string | 是 | 1–1000 字符 |
 | `topK` | int | 否 | 1–10，默认 5（参与提示词的笔记片段数量） |
+| `sessionId` | string | 否 | 追加到该历史会话；缺省时新建会话。必须是当前用户的会话，否则 404 |
+| `retryMessageId` | string | 否 | 重试某条失败的回答：必须是 `sessionId` 会话内 `status=error` 的 AI 消息，新结果替换它而不是追加；必须与 `sessionId` 同时给出 |
 
 ```bash
 curl -s -X POST http://localhost:8080/api/ai/chat \
@@ -621,11 +623,15 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
   "code": "OK",
   "message": "成功",
   "data": {
+    "sessionId": "77",
+    "status": "done",
     "answer": "顺序表用连续内存，随机访问快；链表用指针连接，插入删除快 [1][2]。",
     "sources": [
       { "noteId": "12", "title": "线性表", "heading": "第二章 > 2.1 顺序表", "score": 0.8731 },
       { "noteId": "15", "title": "链式存储", "heading": null, "score": 0.8214 }
-    ]
+    ],
+    "errorMessage": null,
+    "assistantMessageId": "78"
   },
   "requestId": "...."
 }
@@ -635,7 +641,9 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 - 回答里的 `[1]`、`[2]` 与 `sources` 数组顺序对应。
 - 限流：每用户 10 次/分钟；另外服务端全局最多 2 个并发 AI 请求，超过返回 429“AI 服务当前繁忙，请稍后再试”。
 - 未配置 Key 返回 500，`message` 为“AI 服务未配置，请在服务端环境变量或设置页中配置 API Key”。
-- 大模型超时、限流、认证失败等都会转成 500 `INTERNAL_ERROR`，`message` 是中文原因；这是外部依赖失败，不是请求参数问题。
+- 每一轮“提问 + 回答”都会写入会话（见 9.3）：`sessionId` 是本轮所属会话（新建或已有），`assistantMessageId` 是本轮 AI 消息的 id。后续提问带 `sessionId` 即可继续同一会话。
+- 大模型超时、限流、认证失败等外部依赖失败时 HTTP 仍为 200，`status: "error"`、`answer: null`、`errorMessage` 为中文原因；该失败回答已记录到会话，可用 `assistantMessageId` 作为 `retryMessageId` 重试。限流、并发、会话归属、上限等非 AI 失败仍按原错误码返回且不记录。
+- 会话数达上限（每用户 50 个）或单会话消息数达上限（200 条）时新建/追加返回 400 `PARAM_INVALID`。
 
 ### 9.2 AI 配置
 
@@ -703,6 +711,32 @@ UPDATE `user` SET `role` = 'ADMIN' WHERE `username` = '你的管理员用户名'
 ```
 
 **Key 加密**：在线 Key 用 AES-256-GCM 加密后存 `ai_setting.api_key_ciphertext`；加密密钥优先取 `AI_SETTINGS_ENCRYPTION_KEY`，未配置时回退 `JWT_SECRET`。更换该密钥后旧密文无法解密，服务端会告警并回退环境变量 Key，需要在设置页重新填写。
+
+### 9.3 历史会话
+
+对话按会话持久化，切换页面或重新登录后可继续查看和追问。所有接口只作用于当前用户自己的会话，他人会话按 404 `RESOURCE_NOT_FOUND` 处理。
+
+`GET /api/ai/sessions` — 按最近活动倒序列出会话（最多 50 个）：
+
+```json
+{ "sessionId": "77", "title": "顺序表和链表的区别是什么？", "topK": 5, "messageCount": 2,
+  "createdAt": "2026-12-24T09:00:00", "updatedAt": "2026-12-24T09:05:00" }
+```
+
+`title` 取该会话第一个问题的前 50 字（空白折叠）；`messageCount` 为消息条数（提问与回答各算一条）。
+
+`GET /api/ai/sessions/{sessionId}` — 会话详情，`messages` 按发送顺序：
+
+```json
+{ "sessionId": "77", "title": "…", "topK": 5, "messages": [
+    { "messageId": "76", "role": "user", "content": "顺序表和链表的区别是什么？", "sources": [], "status": "done", "createdAt": "…" },
+    { "messageId": "78", "role": "assistant", "content": "…", "sources": [ … ], "status": "done", "createdAt": "…" }
+  ], "createdAt": "…", "updatedAt": "…" }
+```
+
+`role` 为 `user` / `assistant`，`status` 为 `done` / `error`；失败的回答以 `status: "error"` 保存错误文案，前端据此前一条 `user` 消息提供重试。
+
+`DELETE /api/ai/sessions/{sessionId}` — 删除会话及其全部消息，返回 `{ "deleted": true }`。
 
 ## 10. 文件接口
 
