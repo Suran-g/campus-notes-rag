@@ -3,7 +3,8 @@
 # 代码逻辑：
 # 1. 启动时通过 spring.config.import 加载项目根目录或上级目录的 .env 文件；optional 前缀表示文件不存在也不报错，
 #    因此没有 .env 时全部回落为下面的默认值。
-# 2. server.port 固定 8080；multipart 限制单文件 20MB、单请求 25MB。
+# 2. server.port 固定 8080；server.address 默认 127.0.0.1（仅本机可访问），可用 SERVER_ADDRESS 覆盖，Compose 部署设为 0.0.0.0；
+#    multipart 限制单文件 20MB、单请求 25MB。
 # 3. datasource 指向本机 MySQL 的 campus_notes 库，账号 campus，密码可用环境变量 MYSQL_PASSWORD 覆盖。
 # 4. file 段配置上传目录、单文件大小上限、文件数量与总容量配额、允许的扩展名白名单。
 # 5. embedding 段指向本地 Ollama（127.0.0.1:11434）的 qwen3-embedding:4b，维度 2560 必须与模型实际输出一致，
@@ -12,6 +13,8 @@
 # 7. jwt.secret 默认留空，需由 .env 提供；expires-in 为令牌有效期（秒）。cors 段为前端来源白名单。
 server:
   port: 8080
+  # 默认只绑定回环地址，避免开发机直接对外暴露；Docker Compose 中通过 SERVER_ADDRESS=0.0.0.0 放开。
+  address: ${SERVER_ADDRESS:127.0.0.1}
 
 spring:
   config:

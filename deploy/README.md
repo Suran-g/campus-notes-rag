@@ -71,6 +71,7 @@ chmod 600 .env
 openssl rand -base64 24   # 用作 MYSQL_ROOT_PASSWORD
 openssl rand -base64 24   # 用作 MYSQL_PASSWORD
 openssl rand -base64 48   # 用作 JWT_SECRET
+openssl rand -base64 48   # 用作 AI_SETTINGS_ENCRYPTION_KEY（可选）
 ```
 
 编辑 `.env`，至少修改：
@@ -79,6 +80,7 @@ openssl rand -base64 48   # 用作 JWT_SECRET
 MYSQL_ROOT_PASSWORD=<上一步生成>
 MYSQL_PASSWORD=<上一步生成>
 JWT_SECRET=<上一步生成，至少 32 字节>
+AI_SETTINGS_ENCRYPTION_KEY=<可选，随机值，不要与 JWT_SECRET 相同>
 CORS_ALLOWED_ORIGINS=http://<公网IP>
 HTTP_PORT=80
 ```
@@ -86,6 +88,7 @@ HTTP_PORT=80
 说明：
 
 - `JWT_SECRET` 为空或使用占位值时后端会拒绝启动。
+- `AI_SETTINGS_ENCRYPTION_KEY` 由 Compose 转发给后端，用于加密后台保存的 AI Key；应设置为与 `JWT_SECRET` 不同的随机值，留空则回退为 `JWT_SECRET`。
 - 不填 AI Key 也能正常使用笔记、图谱和资料功能；AI 问答依赖 RAG，本轮不会工作。
 - `deploy/.env` 已被 `.gitignore` 忽略，不要提交。
 
