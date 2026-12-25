@@ -37,6 +37,47 @@ describe('sanitizeHtml', () => {
     expect(result).toContain('<summary>更多</summary>')
     expect(result).not.toContain('<script')
   })
+
+  it('drops the style attribute from links', () => {
+    const result = sanitizeHtml('<a href="#" style="position:fixed">x</a>')
+
+    expect(result).toBe('<a href="#">x</a>')
+  })
+
+  it('removes form controls, media and embeds', () => {
+    const result = sanitizeHtml(
+      '<form action="https://evil"><input name="a"><button>go</button></form>' +
+        '<video src="https://evil/v.mp4"></video><audio src="a.mp3"></audio>' +
+        '<object data="x"></object><embed src="x">',
+    )
+
+    expect(result).not.toContain('<form')
+    expect(result).not.toContain('<input')
+    expect(result).not.toContain('<button')
+    expect(result).not.toContain('<video')
+    expect(result).not.toContain('<audio')
+    expect(result).not.toContain('<object')
+    expect(result).not.toContain('<embed')
+  })
+
+  it('removes javascript: and data:text/html links', () => {
+    const result = sanitizeHtml(
+      '<a href="javascript:alert(1)">a</a><a href="data:text/html,<script>alert(1)</script>">b</a>',
+    )
+
+    expect(result).not.toContain('javascript:')
+    expect(result).not.toContain('data:text/html')
+  })
+
+  it('keeps benign inline HTML and relative links', () => {
+    const result = sanitizeHtml(
+      '<details><summary>k</summary>v</details><a href="notes/1#sec">rel</a><a href="/notes/1">abs</a>',
+    )
+
+    expect(result).toContain('<details><summary>k</summary>v</details>')
+    expect(result).toContain('href="notes/1#sec"')
+    expect(result).toContain('href="/notes/1"')
+  })
 })
 
 describe('sanitizeAiHtml', () => {
@@ -65,5 +106,39 @@ describe('sanitizeAiHtml', () => {
     expect(result).not.toContain('<script')
     expect(result).not.toContain('onclick')
     expect(result).toContain('<p>ok</p>')
+  })
+
+  it('removes form controls, media and embeds like the note sanitizer', () => {
+    const result = sanitizeAiHtml(
+      '<form action="https://evil"><input name="a"><button>go</button></form>' +
+        '<video src="https://evil/v.mp4"></video><audio src="a.mp3"></audio>' +
+        '<object data="x"></object><embed src="x">',
+    )
+
+    expect(result).not.toContain('<form')
+    expect(result).not.toContain('<input')
+    expect(result).not.toContain('<button')
+    expect(result).not.toContain('<video')
+    expect(result).not.toContain('<audio')
+    expect(result).not.toContain('<object')
+    expect(result).not.toContain('<embed')
+  })
+
+  it('drops the style attribute and unsafe protocols', () => {
+    const result = sanitizeAiHtml(
+      '<a href="#" style="position:fixed">x</a>' +
+        '<a href="javascript:alert(1)">a</a><a href="data:text/html,x">b</a>',
+    )
+
+    expect(result).toContain('<a href="#">x</a>')
+    expect(result).not.toContain('javascript:')
+    expect(result).not.toContain('data:text/html')
+  })
+
+  it('keeps benign inline HTML and relative links', () => {
+    const result = sanitizeAiHtml('<details><summary>k</summary>v</details><a href="notes/1">rel</a>')
+
+    expect(result).toContain('<details><summary>k</summary>v</details>')
+    expect(result).toContain('href="notes/1"')
   })
 })
