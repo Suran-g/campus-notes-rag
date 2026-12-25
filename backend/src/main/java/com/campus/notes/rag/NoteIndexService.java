@@ -7,6 +7,8 @@
  * 3. 组装 NoteChunk 时写入 userId/noteId/chunkIndex/heading/content/embedding 以及 embeddingModel、embeddingDim，便于识别模型变更。
  * 4. 落库前再次复查版本是否仍然有效，通过后才调用 NoteChunkStore.replace 事务替换旧分块；任一步抛异常则把状态写为 FAILED 并记录 error 日志，成功则写 INDEXED。
  * 5. reindexAll() 查出该用户所有未删除笔记按 noteId 升序逐篇重建，单篇异常只记日志不影响后续；deleteChunks() 委托 NoteChunkStore 清理分块。
+ * 6. markIndexFailed() 供 NoteIndexListener 在索引队列满、任务被拒绝时调用，复用 updateStatus 的版本号条件，只把仍是当前版本的笔记写成 FAILED，
+ *    版本已被更新的笔记由新事件负责，不会被旧事件误标。
  */
 package com.campus.notes.rag;
 
@@ -122,6 +124,10 @@ public class NoteIndexService {
 
     public void deleteChunks(Long userId, Long noteId) {
         noteChunkStore.deleteByNote(userId, noteId);
+    }
+
+    public void markIndexFailed(Long userId, Long noteId, Integer expectedVersion) {
+        updateStatus(userId, noteId, expectedVersion, FAILED);
     }
 
     private Note findCurrentNote(Long userId, Long noteId, Integer expectedVersion) {
