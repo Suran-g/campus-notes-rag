@@ -4,7 +4,8 @@
  * 代码逻辑：
  * 1. @Mock 掉 NoteMapper、NoteChunkMapper、EmbeddingClient、ApplicationEventPublisher；service() 手工构造 RagSearchService 并注入 EmbeddingProperties（模型、维度 2）与 ObjectMapper。
  * 2. @BeforeAll 用 TableInfoHelper 预注册 Note、NoteChunk 的 TableInfo，保证 LambdaQueryWrapper 能解析字段名。
- * 3. cosineRanksMostSimilarChunksFirstAndAppliesTopK 断言结果按余弦分数降序并截断到 topK，查询词会被 trim；searchIsScopedToActiveNotesOwnedByTheUser 用其他用户、已删除笔记的分块验证用户隔离与软删除过滤，并抓取 wrapper 断言 SQL 含 user_id。
+ * 3. cosineRanksMostSimilarChunksFirstAndAppliesTopK 断言结果按余弦分数降序并截断到 topK，查询词会被 trim；searchIsScopedToActiveNotesOwnedByTheUser 用其他用户、已删除笔记的分块验证用户隔离与软删除过滤，
+ *    并抓取 wrapper 断言分块查询 SQL 含 user_id 与 note_id IN、只 select 打分需要的列；searchWithoutIndexedNotesSkipsEmbeddingAndChunkQuery 断言没有已索引笔记时不调用 embedding、不查分块表。
  * 4. settingsReturnsReadOnlyConfigurationAndStatusCounts 校验按 INDEXED/PENDING/PROCESSING/FAILED 统计的计数，并用 verifyNoInteractions 证明只读查询不会触发 embedding 或分块表访问。
  * 5. reindexMarksAllNotesPendingAndPublishesOneJob 验证把所有笔记状态置为 PENDING 且只发布一次 NoteReindexAllEvent；cosineHandlesZeroVectorsAndDimensionMismatch 覆盖正交向量返回 0、零向量返回 0、维度不一致抛 IllegalArgumentException。
  */
@@ -13,6 +14,7 @@ package com.campus.notes.rag;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -102,8 +104,34 @@ class RagSearchServiceTest {
         ArgumentCaptor<LambdaQueryWrapper<NoteChunk>> chunkQuery =
                 ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(noteChunkMapper).selectList(chunkQuery.capture());
-        assertThat(chunkQuery.getValue().getSqlSegment()).contains("user_id");
-        assertThat(chunkQuery.getValue().getParamNameValuePairs().values()).contains(USER_ID);
+        assertThat(chunkQuery.getValue().getSqlSegment()).contains("user_id", "note_id");
+        assertThat(chunkQuery.getValue().getParamNameValuePairs().values())
+                .contains(USER_ID, 1L);
+        assertThat(chunkQuery.getValue().getSqlSelect())
+                .contains("chunk_id", "note_id", "heading", "content", "embedding")
+                .doesNotContain("embedding_model", "created_at");
+    }
+
+    @Test
+    void searchWithoutIndexedNotesSkipsEmbeddingAndChunkQuery() {
+        // 有笔记但都未建好索引：不应调用 embedding，也不应查询分块表
+        when(noteMapper.selectList(any())).thenReturn(List.of(
+                note(1L, "Pending", "PENDING"), note(2L, "Failed", "FAILED")));
+
+        RagSearchResponse response = service().search(USER_ID, "query", 5);
+
+        assertThat(response.results()).isEmpty();
+        verifyNoInteractions(embeddingClient, noteChunkMapper);
+    }
+
+    @Test
+    void searchWithoutAnyNoteSkipsEmbeddingAndChunkQuery() {
+        when(noteMapper.selectList(any())).thenReturn(List.of());
+
+        RagSearchResponse response = service().search(USER_ID, "query", 5);
+
+        assertThat(response.results()).isEmpty();
+        verifyNoInteractions(embeddingClient, noteChunkMapper);
     }
 
     @Test

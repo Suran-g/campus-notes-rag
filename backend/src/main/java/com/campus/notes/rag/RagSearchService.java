@@ -2,8 +2,10 @@
  * 文件作用：实现语义检索的计算与结果组装，并提供索引状态统计和全量重建的触发逻辑。
  * 所属层次：业务层（Service）
  * 代码逻辑：
- * 1. search() 先做边界校验：topK 必须落在 1~20，query 去空白后不能为空，否则抛 PARAM_INVALID；随后把查询文本向量化并校验返回单条有效向量。
- * 2. 只保留当前用户 indexStatus=INDEXED 的未删除笔记，再按 userId 读取其全部分块，逐块跳过非本人、笔记未命中或向量缺失/长度不一致的数据，用余弦相似度算分，异常解析仅 warn 跳过；最后按 score 倒序截取 topK。
+ * 1. search() 先做边界校验：topK 必须落在 1~20，query 去空白后不能为空，否则抛 PARAM_INVALID；随后查出当前用户未删除且 indexStatus=INDEXED 的笔记（只取 noteId/title/indexStatus），
+ *    没有已索引笔记时直接返回空结果，不再调用 embedding 也不查分块表；有笔记时才把查询文本向量化并校验返回单条有效向量。
+ * 2. 分块查询只按 note_id IN (已索引笔记 id) 读取，且只 select 打分与组装结果需要的 chunkId/userId/noteId/heading/content/embedding 列，避免把整张分块表（含无关笔记、模型与时间字段）载入内存；
+ *    逐块仍跳过非本人、笔记未命中或向量缺失/长度不一致的数据，用余弦相似度算分，异常解析仅 warn 跳过；最后按 score 倒序截取 topK。
  * 3. settings() 统计该用户笔记总数与 PENDING/PROCESSING/INDEXED/FAILED 各状态数量，并带上 provider、baseUrl、model、dimension 供前端展示。
  * 4. reindex() 标注 @Transactional，把该用户全部未删除笔记状态批量置为 PENDING（用 setSql("updated_at = updated_at") 避免误触发时间更新）后发布 NoteReindexAllEvent 异步重建，返回待重建数量。
  * 5. activeNotes() 统一以 userId + isDeleted=false 查询做用户隔离与软删除过滤，cosine() 对维度不等、空向量分别抛异常或返回 0。
@@ -74,6 +76,13 @@ public class RagSearchService {
             throw new BusinessException(ErrorCode.PARAM_INVALID);
         }
 
+        // 先查出当前用户“未删除且已索引（INDEXED）”的笔记，noteId 作为键、笔记作为值
+        Map<Long, Note> indexedNotes = indexedNotes(userId);
+        // 没有已索引的笔记就直接返回空结果：不必调用 embedding，也不必查询分块表
+        if (indexedNotes.isEmpty()) {
+            return new RagSearchResponse(List.of());
+        }
+
         // embeddingClient：定义文本向量化的统一抽象，底层其实就是一个接口，具体实现由不同的 embeddingProvider
         // 提供，当前唯一实现是OllamaEmbeddingClient
         // 这里的normalizedQuery是用户输入的查询文本，包装成一个list传入embed
@@ -89,26 +98,16 @@ public class RagSearchService {
         }
         // 取出唯一的向量
         float[] queryVector = queryEmbeddings.get(0);
-        // 从数据库中读取当前用户所有笔记分块
-        // 通过activeNotes获取当前未被删除的笔记，并转换成stream流进行处理
-        Map<Long, Note> activeNotes = activeNotes(userId).stream()
-                // 剥离有向量的笔记，INDEXED代表已经索引的笔记
-                .filter(note -> INDEXED.equals(note.getIndexStatus()))
-                // collect是stream流中定义的方法，用于将stream流转换成其他数据结构
-                // Note::getNoteId把每篇笔记的iD作为map的键
-                // Function.identity()把每篇笔记作为map的值
-                // (left, right) -> left)冲突合并函数
-                .collect(Collectors.toMap(Note::getNoteId, Function.identity(),
-                        (left, right) -> left));
-        // 如果没有笔记，直接返回空
-        if (activeNotes.isEmpty()) {
-            return new RagSearchResponse(List.of());
-        }
 
-        // 查询用户iD对应的笔记块，并且按照笔记iD和索引顺序进行排序
+        // 只读取已索引笔记的分块，且只取打分与组装结果需要的列；向量以 JSON 字符串存储，2560 维约 31 KB/块，整表加载会随笔记数线性膨胀
+        List<Long> indexedNoteIds = new ArrayList<>(indexedNotes.keySet());
         List<NoteChunk> chunks = noteChunkMapper.selectList(Wrappers.<NoteChunk>lambdaQuery()
+                .select(NoteChunk::getChunkId, NoteChunk::getUserId, NoteChunk::getNoteId,
+                        NoteChunk::getHeading, NoteChunk::getContent, NoteChunk::getEmbedding)
                 // 查询当前用户对应的笔记块
                 .eq(NoteChunk::getUserId, userId)
+                // 只取已索引笔记的分块，未索引/其他用户的分块不进入内存
+                .in(NoteChunk::getNoteId, indexedNoteIds)
                 .orderByAsc(NoteChunk::getNoteId)
                 .orderByAsc(NoteChunk::getChunkIndex));
         // 空兜底
@@ -123,7 +122,7 @@ public class RagSearchService {
                 continue;
             }
             // 判断笔记块是否为空，向量是否为空
-            Note note = activeNotes.get(chunk.getNoteId());
+            Note note = indexedNotes.get(chunk.getNoteId());
             if (note == null || chunk.getEmbedding() == null) {
                 continue;
             }
@@ -245,6 +244,22 @@ public class RagSearchService {
         }
         //算分母开方并做除法返回结果
         return dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm));
+    }
+
+    // 查“当前用户已索引的笔记”，只取检索需要的列；SQL 已按 INDEXED 过滤，内存里再筛一次作为兜底；结果不会为 null
+    private Map<Long, Note> indexedNotes(Long userId) {
+        List<Note> notes = noteMapper.selectList(Wrappers.<Note>lambdaQuery()
+                .select(Note::getNoteId, Note::getTitle, Note::getIndexStatus)
+                .eq(Note::getUserId, userId)
+                .eq(Note::getIsDeleted, false)
+                .eq(Note::getIndexStatus, INDEXED));
+        if (notes == null || notes.isEmpty()) {
+            return Map.of();
+        }
+        return notes.stream()
+                .filter(note -> INDEXED.equals(note.getIndexStatus()))
+                .collect(Collectors.toMap(Note::getNoteId, Function.identity(),
+                        (left, right) -> left));
     }
 
     //查“当前用户的有效笔记”
