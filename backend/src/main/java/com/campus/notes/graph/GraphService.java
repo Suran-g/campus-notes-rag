@@ -3,7 +3,7 @@
  * 所属层次：业务层（Service）
  * 代码逻辑：
  * 1. 依赖 NoteMapper 与 NoteLinkMapper，构造器注入，无额外事务或缓存。
- * 2. getGraph 先按 userId 且 isDeleted=false 查询未删除笔记，并 orderByAsc(noteId) 保证输出顺序稳定，再映射为 GraphNodeResponse。
+ * 2. getGraph 先按 userId 且 isDeleted=false 查询未删除笔记，仅投影 note_id/title/folder_id 三列（不加载 content_md 等大字段），并 orderByAsc(noteId) 保证输出顺序稳定，再映射为 GraphNodeResponse。
  * 3. 节点为空时直接返回空的 GraphResponse，避免做无意义的边查询。
  * 4. 收集有效节点 id 集合后按 userId 查询 NoteLink，过滤掉任一端已删除或不在节点集合内的边，剔除悬挂边与跨用户脏数据。
  * 5. 最终返回 GraphResponse(nodes, edges)，所有查询都带 userId 条件以实现用户数据隔离。
@@ -38,6 +38,7 @@ public class GraphService {
 
     public GraphResponse getGraph(Long userId) {
         List<Note> notes = noteMapper.selectList(Wrappers.<Note>lambdaQuery()
+                .select(Note::getNoteId, Note::getTitle, Note::getFolderId)
                 .eq(Note::getUserId, userId)
                 .eq(Note::getIsDeleted, false)
                 .orderByAsc(Note::getNoteId));

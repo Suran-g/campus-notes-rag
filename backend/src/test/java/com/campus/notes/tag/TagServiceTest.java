@@ -97,6 +97,18 @@ class TagServiceTest {
     }
 
     @Test
+    void rejectsCreateWhenTagLimitReached() {
+        when(tagMapper.selectCount(any())).thenReturn(200L);
+
+        assertThatThrownBy(() -> tagService.create(9L, new CreateTagRequest("java")))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("标签数量已达上限");
+                });
+        verify(tagMapper, never()).insert(any(Tag.class));
+    }
+
+    @Test
     void rejectsBlankName() {
         assertThatThrownBy(() -> tagService.create(9L, new CreateTagRequest("   ")))
                 .isInstanceOfSatisfying(BusinessException.class,

@@ -86,6 +86,11 @@ class GraphServiceTest {
         ArgumentCaptor<LambdaQueryWrapper<Note>> noteQuery =
                 ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(noteMapper).selectList(noteQuery.capture());
+        assertThat(noteQuery.getValue().getSqlSelect())
+                .contains("note_id")
+                .contains("title")
+                .contains("folder_id")
+                .doesNotContain("content_md");
         assertThat(noteQuery.getValue().getSqlSegment())
                 .contains("user_id")
                 .contains("is_deleted");
