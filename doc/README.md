@@ -129,7 +129,7 @@ FLUSH PRIVILEGES;
 docker compose up -d          # 在仓库根目录执行
 ```
 
-它会把 3306 映射到宿主机，库名、账号、密码和 `application.yml` 的默认值一致。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V6`。
+它只把 3306 映射到 `127.0.0.1`（同网段其他主机连不上），库名、账号、密码和 `application.yml` 的默认值一致；`MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` 可在 `.env` 中覆盖。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V6`。
 
 ### 2. 准备 .env
 

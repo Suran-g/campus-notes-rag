@@ -36,7 +36,7 @@ cd backend && ./mvnw spring-boot:run
 cd frontend && npm install && npm run dev
 ```
 
-默认数据库连接见 `backend/src/main/resources/application.yml`，可通过 `MYSQL_PASSWORD` 覆盖。
+默认数据库连接见 `backend/src/main/resources/application.yml`，可通过 `MYSQL_PASSWORD` 覆盖。Compose 里的 MySQL 仅监听 `127.0.0.1:3306`，root 与业务账号密码可用 `.env` 中的 `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` 覆盖。
 
 ## 部署
 

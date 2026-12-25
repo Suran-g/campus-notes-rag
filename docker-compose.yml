@@ -5,13 +5,15 @@ services:
     restart: unless-stopped
     mem_limit: 512m
     environment:
-      MYSQL_ROOT_PASSWORD: root123456
+      # Defaults keep local startup working; override both in .env for anything shared.
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
       MYSQL_DATABASE: campus_notes
       MYSQL_USER: campus
-      MYSQL_PASSWORD: campus123456
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-campus123456}
       TZ: Asia/Shanghai
     ports:
-      - "3306:3306"
+      # Loopback only: the database is not reachable from other hosts.
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     command:
