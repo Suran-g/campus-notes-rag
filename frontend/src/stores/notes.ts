@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { registerSessionReset } from '@/stores/session'
 import {
   createFolder as createFolderApi,
   createNote as createNoteApi,
@@ -36,13 +37,37 @@ export const useNotesStore = defineStore('notes', () => {
   let latestListRequest = 0
   let latestOpenRequest = 0
   let pendingLoads = 0
+  // Bumped on session reset so responses requested by the previous account
+  // cannot write that account's data back into the store.
+  let sessionEpoch = 0
 
-  function beginLoading() {
+  // Runs from auth.logout(): nothing of the previous user may stay in memory.
+  registerSessionReset(() => {
+    sessionEpoch += 1
+    latestListRequest += 1
+    latestOpenRequest += 1
+    pendingLoads = 0
+    loading.value = false
+    folders.value = []
+    tags.value = []
+    notes.value = []
+    total.value = 0
+    keyword.value = ''
+    folderId.value = null
+    tagId.value = null
+    selectedNote.value = null
+    lastLinkWarnings.value = []
+  })
+
+  function beginLoading(): number {
     pendingLoads += 1
     loading.value = true
+    return sessionEpoch
   }
 
-  function endLoading() {
+  // Loads started before a session reset must not touch the new session's counter.
+  function endLoading(epoch: number) {
+    if (epoch !== sessionEpoch) return
     pendingLoads -= 1
     if (pendingLoads <= 0) {
       pendingLoads = 0
@@ -52,7 +77,7 @@ export const useNotesStore = defineStore('notes', () => {
 
   async function loadNotes() {
     const requestId = ++latestListRequest
-    beginLoading()
+    const epoch = beginLoading()
     try {
       const collected: NoteSummary[] = []
       let page = 1
@@ -64,7 +89,7 @@ export const useNotesStore = defineStore('notes', () => {
           page,
           pageSize: NOTE_PAGE_SIZE,
         })
-        if (requestId !== latestListRequest) return
+        if (epoch !== sessionEpoch || requestId !== latestListRequest) return
         collected.push(...result.items)
         totalCount = result.total
         if (result.items.length === 0 || collected.length >= totalCount) break
@@ -73,19 +98,20 @@ export const useNotesStore = defineStore('notes', () => {
       notes.value = collected
       total.value = totalCount
     } finally {
-      endLoading()
+      endLoading(epoch)
     }
   }
 
   async function loadWorkspace() {
-    beginLoading()
+    const epoch = beginLoading()
     try {
       const [folderResult, tagResult] = await Promise.all([listFolders(), listTags()])
+      if (epoch !== sessionEpoch) return
       folders.value = folderResult.items
       tags.value = tagResult.items
       await loadNotes()
     } finally {
-      endLoading()
+      endLoading(epoch)
     }
   }
 
@@ -117,9 +143,10 @@ export const useNotesStore = defineStore('notes', () => {
   }
 
   async function openNote(id: string) {
+    const epoch = sessionEpoch
     const requestId = ++latestOpenRequest
     const note = await getNote(id)
-    if (requestId === latestOpenRequest) selectedNote.value = note
+    if (epoch === sessionEpoch && requestId === latestOpenRequest) selectedNote.value = note
     return note
   }
 

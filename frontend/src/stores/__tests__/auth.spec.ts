@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { api } from '@/api/http'
 import { TOKEN_KEY } from '@/api/token'
 import { useAuthStore } from '@/stores/auth'
+import { useNotesStore } from '@/stores/notes'
 
 vi.mock('@/api/http', () => ({
   api: { get: vi.fn(), post: vi.fn() },
@@ -72,5 +73,28 @@ describe('auth store', () => {
     auth.logout()
     expect(auth.token).toBeNull()
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('logout clears the open note and the rest of the notes store', () => {
+    const notes = useNotesStore()
+    notes.selectedNote = {
+      noteId: 'n1',
+      title: 'private',
+      contentMd: '# secret',
+      folderId: null,
+      version: 1,
+      indexStatus: 'PENDING',
+      tags: [],
+      outgoingLinks: [],
+      backlinks: [],
+    }
+    notes.notes = [{ noteId: 'n1', title: 'private', folderId: null, updatedAt: '', version: 1 }]
+    notes.keyword = 'secret'
+
+    useAuthStore().logout()
+
+    expect(notes.selectedNote).toBeNull()
+    expect(notes.notes).toEqual([])
+    expect(notes.keyword).toBe('')
   })
 })

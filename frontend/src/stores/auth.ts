@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '@/api/http'
 import { TOKEN_KEY } from '@/api/token'
+import { resetSessionState } from '@/stores/session'
 
 export interface CurrentUser {
   userId: string
@@ -77,6 +78,9 @@ export const useAuthStore = defineStore('auth', () => {
     setToken(null)
     user.value = null
     initialized.value = true
+    // Drop every user-scoped store (notes, ...) so the next account never
+    // sees content the previous one had open.
+    resetSessionState()
   }
 
   return { token, user, initialized, isAuthenticated, initialize, login, register, fetchMe, logout }

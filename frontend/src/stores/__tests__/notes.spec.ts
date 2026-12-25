@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useNotesStore } from '@/stores/notes'
+import { resetSessionState } from '@/stores/session'
 import {
   createFolder as createFolderApi,
   createNote as createNoteApi,
@@ -707,6 +708,70 @@ describe('notes store', () => {
     expect(createTagApi).toHaveBeenCalledWith({ name: '算法' })
     expect(store.tags).toEqual([tag, created])
     expect(result).toEqual(created)
+  })
+
+  it('session reset clears every user-scoped field', async () => {
+    mockWorkspace()
+    const store = useNotesStore()
+    await store.loadWorkspace()
+    vi.mocked(getNote).mockResolvedValue(detail)
+    await store.openNote('n1')
+    store.selectFolder('f1')
+
+    resetSessionState()
+
+    expect(store.selectedNote).toBeNull()
+    expect(store.notes).toEqual([])
+    expect(store.folders).toEqual([])
+    expect(store.tags).toEqual([])
+    expect(store.total).toBe(0)
+    expect(store.keyword).toBe('')
+    expect(store.folderId).toBeNull()
+    expect(store.lastLinkWarnings).toEqual([])
+    expect(store.loading).toBe(false)
+  })
+
+  it('session reset discards list and detail responses that resolve afterwards', async () => {
+    const list = deferred<NoteList>()
+    const detailRequest = deferred<NoteDetail>()
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockReturnValue(list.promise)
+    vi.mocked(getNote).mockReturnValue(detailRequest.promise)
+    const store = useNotesStore()
+    const workspace = store.loadWorkspace()
+    const opening = store.openNote('n1')
+
+    resetSessionState()
+    list.resolve({ items: [summary], total: 1, page: 1 })
+    detailRequest.resolve(detail)
+    await workspace
+    await opening
+
+    expect(store.notes).toEqual([])
+    expect(store.selectedNote).toBeNull()
+    expect(store.loading).toBe(false)
+  })
+
+  it('a load finished from the previous session does not clear the new session loading flag', async () => {
+    const stale = deferred<NoteList>()
+    vi.mocked(listNotes).mockReturnValueOnce(stale.promise)
+    const store = useNotesStore()
+    const staleLoad = store.loadNotes()
+
+    resetSessionState()
+    const fresh = deferred<NoteList>()
+    vi.mocked(listNotes).mockReturnValueOnce(fresh.promise)
+    const freshLoad = store.loadNotes()
+    expect(store.loading).toBe(true)
+
+    stale.resolve(emptyList())
+    await staleLoad
+    expect(store.loading).toBe(true)
+
+    fresh.resolve(emptyList())
+    await freshLoad
+    expect(store.loading).toBe(false)
   })
 
   it('createTag propagates errors', async () => {
