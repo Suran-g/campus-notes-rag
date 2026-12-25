@@ -6,6 +6,7 @@
  * 2. 校验语义：正确答案通过；输入小写也能通过（大小写不敏感）；错误答案、未知 captchaId、空白输入都失败。
  * 3. 一次性语义：无论校验成功还是失败，条目都被消费，同一 captchaId 重放必失败。
  * 4. 过期语义：MutableClock 前进超过 5 分钟后 verify 失败；next() 触发惰性清理后过期条目被移除。
+ * 5. 容量语义：挂起条目达到上限后再生成，只淘汰最早插入的条目，最新条目仍可校验，其余条目不受影响（#66）。
  */
 package com.campus.notes.auth;
 
@@ -138,6 +139,34 @@ class CaptchaServiceTest {
 
         // 过期条目已被惰性清理
         assertThat(service.peekAnswer(response.captchaId())).isNull();
+    }
+
+    @Test
+    void evictsOldestEntryInsteadOfClearingAllWhenAtCapacity() {
+        CaptchaService service = new CaptchaService(Clock.fixed(START, ZoneOffset.UTC));
+        String oldestId = null;
+        String oldestAnswer = null;
+        CaptchaResponse kept = null;
+        for (int i = 0; i < CaptchaService.MAX_PENDING_ENTRIES; i++) {
+            CaptchaResponse response = service.next();
+            if (i == 0) {
+                oldestId = response.captchaId();
+                oldestAnswer = service.peekAnswer(oldestId);
+            }
+            kept = response;
+        }
+        assertThat(service.pendingCount()).isEqualTo(CaptchaService.MAX_PENDING_ENTRIES);
+        String keptAnswer = service.peekAnswer(kept.captchaId());
+
+        // 再生成一个：总条数仍为上限，只淘汰最早插入的那条
+        CaptchaResponse newest = service.next();
+        assertThat(service.pendingCount()).isEqualTo(CaptchaService.MAX_PENDING_ENTRIES);
+        assertThat(service.peekAnswer(oldestId)).isNull();
+        assertThat(service.verify(oldestId, oldestAnswer)).isFalse();
+
+        // 其它用户正在填写的验证码不受影响，最新条目可正常校验
+        assertThat(service.verify(kept.captchaId(), keptAnswer)).isTrue();
+        assertThat(service.verify(newest.captchaId(), service.peekAnswer(newest.captchaId()))).isTrue();
     }
 
     private static final class MutableClock extends Clock {
