@@ -8,6 +8,7 @@
  *    来源 IP 与归一化用户名（trim + 小写）检查失败凭据限流：验证码无效不消耗配额；只有账号或密码
  *    校验失败才累加计数；用户不存在或密码不匹配统一抛 AUTH_FAILED，避免暴露用户名是否注册。
  * 4. passwordMatches 对超过 72 字节的密码直接判失败，并捕获 IllegalArgumentException 把异常哈希降级为认证失败而非 500。
+ *    用户不存在时同样对 DUMMY_BCRYPT_HASH 执行一次 matches，使响应耗时与密码错误的路径一致，避免通过计时判断用户名是否已注册（#64）。
  * 5. me 依据 AuthUser 的 userId 回查数据库，用户已被删除时抛 UNAUTHORIZED。
  */
 package com.campus.notes.auth;
@@ -37,6 +38,11 @@ import com.campus.notes.user.UsernamePolicy;
 public class AuthService {
 
     private final UserMapper userMapper;
+    // 用户不存在时用于“陪跑”的 BCrypt 哈希：由 BCryptPasswordEncoder(cost=10) 对一个随机口令生成，
+    // 不对应任何真实账号；作用是让 AUTH_FAILED 的两条分支耗时一致，不暴露用户名是否存在（#64）
+    private static final String DUMMY_BCRYPT_HASH =
+            "$2a$10$d3UhzMDz9vr9g2ViETFT2ubK962RthZF0QQTlsBMjDJq4Y5oHDqEe";
+
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final CaptchaService captchaService;
@@ -96,7 +102,13 @@ public class AuthService {
         }
         User user = userMapper.selectOne(
                 Wrappers.<User>lambdaQuery().eq(User::getUsername, username));
-        if (user == null || !passwordMatches(request.password(), user.getPasswordHash())) {
+        if (user == null) {
+            // 用户不存在：仍执行一次哈希比对，保证与“密码错误”分支耗时一致（#64），结果同样为 AUTH_FAILED
+            passwordMatches(request.password(), DUMMY_BCRYPT_HASH);
+            recordLoginFailure(clientIp, normalizedUsername);
+            throw new BusinessException(ErrorCode.AUTH_FAILED);
+        }
+        if (!passwordMatches(request.password(), user.getPasswordHash())) {
             recordLoginFailure(clientIp, normalizedUsername);
             throw new BusinessException(ErrorCode.AUTH_FAILED);
         }

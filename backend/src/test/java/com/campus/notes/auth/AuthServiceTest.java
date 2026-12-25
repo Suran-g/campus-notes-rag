@@ -6,7 +6,8 @@
  * 2. 注册用例先统一打桩验证码通过，验证用户名首尾空格被裁剪、密码经 BCrypt 编码后落库、角色固定为 STUDENT，并用 ArgumentCaptor 断写入参；另有验证码不过时先于用户名检查失败的用例。
  * 3. 参数化用例覆盖保留用户名、非法用户名（空格、连字符、中文、脚本标签、过短）以及超 BCrypt 72 字节和全空白密码的拒绝。
  * 4. 注册用例还验证并发下 insert 抛 DuplicateKeyException 时被映射为 USERNAME_EXISTS，且查重命中后不再执行插入。
- * 5. 登录用例先打桩验证码通过，验证密码匹配后由 JwtService 生成令牌、返回 expiresIn 与不带用户名的 LoginUserResponse，用户不存在或密码错误统一抛 AUTH_FAILED，验证码不过抛 CAPTCHA_INVALID。
+ * 5. 登录用例先打桩验证码通过，验证密码匹配后由 JwtService 生成令牌；用户不存在时仍对占位哈希执行一次 matches（#64，
+ *    避免计时侧信道）且错误码与限流计数不变、返回 expiresIn 与不带用户名的 LoginUserResponse，用户不存在或密码错误统一抛 AUTH_FAILED，验证码不过抛 CAPTCHA_INVALID。
  * 6. 登录限流用例覆盖：验证码不通过时不触碰限流（#20）；IP 或归一化 user key 达到上限返回 TOO_MANY_REQUESTS；失败同时推进 IP 与 user 两个维度；成功不消耗失败配额；同 IP 不同用户名与大小写/空白变体在真实 RateLimitService 下均被拦截（#19）。
  * 6. me 用例验证按主键查询用户，用户已删除时抛 UNAUTHORIZED 而不是返回空对象。
  */
@@ -16,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -248,6 +250,38 @@ class AuthServiceTest {
 
         verify(rateLimitService).tryAcquire("login:ip:203.0.113.10", RateLimitService.Action.LOGIN);
         verify(rateLimitService).tryAcquire("login:user:203.0.113.10:alice", RateLimitService.Action.LOGIN);
+    }
+
+    @Test
+    void loginHashesPasswordAgainstDummyHashWhenUserDoesNotExist() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        when(userMapper.selectOne(any())).thenReturn(null);
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("ghost", "password123", "captcha-1", "9K7A"), "203.0.113.10"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
+
+        // 用户不存在也走一次 BCrypt 比对（#64），并且仍按两个维度记录失败
+        verify(passwordEncoder).matches(eq("password123"), argThat(hash -> hash.startsWith("$2a$10$")));
+        verify(rateLimitService).tryAcquire("login:ip:203.0.113.10", RateLimitService.Action.LOGIN);
+        verify(rateLimitService).tryAcquire("login:user:203.0.113.10:ghost", RateLimitService.Action.LOGIN);
+        verify(jwtService, never()).generate(any(User.class));
+    }
+
+    @Test
+    void loginSkipsDummyHashWhenPasswordExceedsBcryptByteLimit() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        when(userMapper.selectOne(any())).thenReturn(null);
+        String tooLong = "x".repeat(73);
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("ghost", tooLong, "captcha-1", "9K7A"), "203.0.113.10"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
+
+        // 72 字节保护对占位哈希同样生效：超长口令不做 BCrypt 运算
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
     }
 
     @Test
