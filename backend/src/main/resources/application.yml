@@ -67,3 +67,6 @@ jwt:
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  # 受信反向代理（精确 IP 或 CIDR，逗号分隔）。只有对端地址命中时才采信 X-Forwarded-For / X-Real-IP；
+  # 留空表示直连，限流一律按 TCP 对端地址计数。
+  trusted-proxies: ${TRUSTED_PROXIES:}

@@ -825,7 +825,7 @@ curl -s -X POST http://localhost:8080/api/files \
 
 限流是内存固定窗口计数，**只在单实例内有效**，重启后清零；多实例部署时会各自计数。计数容器最多保留 10000 个窗口 key，超出淘汰最久未使用的条目，并按分钟惰性清理过期窗口；验证码校验不通过不会写入登录限流计数。
 
-登录/注册/验证码按来源 IP 限流时，IP 解析优先级为 `X-Real-IP` → `X-Forwarded-For` 首跳 → 直连地址。生产环境 Nginx 会用 `proxy_set_header X-Real-IP $remote_addr` 覆盖该头，客户端无法伪造；后端只监听 `127.0.0.1` 且位于 Nginx 之后，伪造 `X-Forwarded-For` 首跳绕过限流在生产无效（仅在本地直连后端开发时可能遇到）。
+登录/注册/验证码按来源 IP 限流。来源 IP 的解析规则：只有当 TCP 对端地址命中 `TRUSTED_PROXIES`（`app.trusted-proxies`）配置的受信代理时才读取代理头，此时取 `X-Forwarded-For` 最右侧的非受信条目（没有 XFF 时用 `X-Real-IP`）；其余情况一律使用 TCP 对端地址。因此直连后端或在受信代理之外伪造 `X-Forwarded-For` / `X-Real-IP` 都不会改变限流 key。compose 部署默认把前端 Nginx 容器所在网段设为受信代理，见 `deploy/README.md`。
 
 ## 13. 字段约束汇总
 

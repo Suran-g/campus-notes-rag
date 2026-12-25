@@ -47,13 +47,14 @@ import com.campus.notes.auth.dto.CaptchaResponse;
 import com.campus.notes.auth.dto.LoginUserResponse;
 import com.campus.notes.auth.dto.UserResponse;
 import com.campus.notes.common.BusinessException;
+import com.campus.notes.common.ClientIpResolver;
 import com.campus.notes.common.ErrorCode;
 import com.campus.notes.common.GlobalExceptionHandler;
 import com.campus.notes.common.RateLimitService;
 
 @WebMvcTest(AuthController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(GlobalExceptionHandler.class)
+@Import({GlobalExceptionHandler.class, ClientIpResolver.class})
 class AuthControllerTest {
 
     @Autowired

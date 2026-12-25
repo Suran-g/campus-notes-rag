@@ -2,7 +2,7 @@
  * 文件作用：暴露注册、登录与当前用户查询的 REST 接口，是认证模块对外的 HTTP 入口。
  * 所属层次：接口层（Controller）
  * 代码逻辑：
- * 1. 构造器注入 AuthService、CaptchaService 与 RateLimitService，控制器负责限流判定与参数绑定，不承载业务逻辑。
+ * 1. 构造器注入 AuthService、CaptchaService、RateLimitService 与 ClientIpResolver，控制器负责限流判定与参数绑定，不承载业务逻辑。
  * 2. captcha 是公开接口：按来源 IP 限流后透传 CaptchaService.next() 返回 {captchaId, image}，并设置 Cache-Control: no-store 防止浏览器缓存旧验证码。
  * 3. register 用 @Valid 校验 RegisterRequest，先按来源 IP 限流再透传 AuthService.register，成功后返回 201 CREATED。
  * 4. login 接收 @Valid LoginRequest，解析来源 IP 后透传 AuthService.login；登录限流在服务层验证码校验通过之后执行，避免无效验证码消耗配额。
@@ -44,11 +44,14 @@ public class AuthController {
 
     private final RateLimitService rateLimitService;
 
+    private final ClientIpResolver clientIpResolver;
+
     public AuthController(AuthService authService, CaptchaService captchaService,
-                          RateLimitService rateLimitService) {
+                          RateLimitService rateLimitService, ClientIpResolver clientIpResolver) {
         this.authService = authService;
         this.captchaService = captchaService;
         this.rateLimitService = rateLimitService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     // 获取图像验证码（公开接口，no-store 防止缓存旧图；按来源 IP 限流防刷）
@@ -70,7 +73,7 @@ public class AuthController {
             HttpServletRequest request,
             @Valid @RequestBody RegisterRequest body) {
         // 按来源 IP 限流（注册前先做便宜的检查），防批量灌号
-        if (!rateLimitService.tryAcquire("register:" + ClientIpResolver.resolve(request),
+        if (!rateLimitService.tryAcquire("register:" + clientIpResolver.resolve(request),
                 RateLimitService.Action.REGISTER)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "注册请求过于频繁，请稍后重试");
         }
@@ -86,7 +89,7 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
         // 解析来源 IP 传给服务层；限流在服务层验证码校验通过后执行，避免无效验证码消耗登录配额
-        return ApiResponse.ok(authService.login(request, ClientIpResolver.resolve(httpRequest)));
+        return ApiResponse.ok(authService.login(request, clientIpResolver.resolve(httpRequest)));
     }
 
     // 查询当前用户信息
@@ -103,7 +106,7 @@ public class AuthController {
 
     // 验证码接口的按 IP 限流：图像生成有一定 CPU 成本，防止被脚本刷爆
     private void requireCaptchaQuota(HttpServletRequest request) {
-        if (!rateLimitService.tryAcquire("captcha:" + ClientIpResolver.resolve(request),
+        if (!rateLimitService.tryAcquire("captcha:" + clientIpResolver.resolve(request),
                 RateLimitService.Action.CAPTCHA)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "验证码请求过于频繁，请稍后重试");
         }

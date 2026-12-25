@@ -83,6 +83,8 @@ CORS_ALLOWED_ORIGINS=http://<公网IP>
 HTTP_PORT=80
 ```
 
+`TRUSTED_PROXIES` 默认等于 compose 内网网段（`DOCKER_SUBNET`，默认 `172.30.0.0/24`），后端只采信来自前端 Nginx 容器的 `X-Forwarded-For`；两者必须一起改。若该网段与宿主机网络冲突，同时修改这两项后执行 `docker compose up -d`。
+
 说明：
 
 - `JWT_SECRET` 为空或使用占位值时后端会拒绝启动。
