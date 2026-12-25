@@ -4,7 +4,8 @@
  * 代码逻辑：
  * 1. 在线保存/连接测试只接受 https 绝对地址：不能带 userinfo、查询参数、片段，长度 1–500，去掉末尾斜杠。
  * 2. 拒绝 localhost/*.localhost/*.local/*.internal/*.home.arpa 等主机名。
- * 3. 通过可注入的 HostResolver 解析主机，任一解析结果落在回环、私网、链路本地、CGNAT、组播、保留或 IPv6 ULA 等非公网地址就拒绝。
+ * 3. 通过可注入的 HostResolver 解析主机，任一解析结果落在回环、私网、链路本地、CGNAT、组播、保留或 IPv6 ULA 等非公网地址就拒绝；
+ *    内嵌 IPv4 的 IPv6 过渡前缀（NAT64 64:ff9b::/96、64:ff9b:1::/48、6to4 2002::/16、Teredo 2001::/32）同样拒绝。
  * 4. sameOrigin() 以 scheme + host + 生效端口比较来源，用于判断修改 baseUrl 时是否必须重新提供 API Key。
  * 5. 解析主机名的 DNS 查询可能带来失败（不可解析时直接拒绝）；环境变量配置不走此策略，仍可指向本机服务。
  */
@@ -159,6 +160,21 @@ public class AiBaseUrlPolicy {
         }
         if (ipv4Compatible) {
             return isPublicIpv4(bytes, 12);
+        }
+        // IPv6 过渡技术前缀会内嵌 IPv4 地址（可指向回环/内网），一律视为不可信。
+        if ((bytes[0] & 0xff) == 0x00 && (bytes[1] & 0xff) == 0x64
+                && (bytes[2] & 0xff) == 0xff && (bytes[3] & 0xff) == 0x9b) {
+            // NAT64：64:ff9b::/96 与 64:ff9b:1::/48（两者的前 32 位均为 0064:ff9b）。
+            return false;
+        }
+        int first16 = ((bytes[0] & 0xff) << 8) | (bytes[1] & 0xff);
+        if (first16 == 0x2002) {
+            // 6to4：2002::/16。
+            return false;
+        }
+        if (first16 == 0x2001 && bytes[2] == 0 && bytes[3] == 0) {
+            // Teredo：2001::/32。
+            return false;
         }
         int first = bytes[0] & 0xff;
         if ((first & 0xfe) == 0xfc) {

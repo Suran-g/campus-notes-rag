@@ -7,12 +7,14 @@
  * 2. embed() 空输入直接返回空列表，否则把输入按 MAX_BATCH_SIZE=8 分批 POST /api/embed，顺序拼接各批结果。
  * 3. 对每批响应校验非空且向量条数与本批文本数一致，否则抛 BusinessException(INTERNAL_ERROR)。
  * 4. toVector() 逐条校验维度必须等于配置 dimension、每个分量必须是有限数值，再转 float[]，异常统一转为业务异常而非静默降级。
- * 5. 捕获 RestClientException 并包装成带服务地址提示的业务异常，便于排查 Ollama 未启动的问题。
+ * 5. 捕获 RestClientException 并包装成不含服务地址的业务异常（地址只以 debug 日志留在服务端），避免向普通用户泄露内部拓扑。
  */
 package com.campus.notes.rag;
 
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +25,8 @@ import org.springframework.web.client.RestClientException;
 
 @Component
 public class OllamaEmbeddingClient implements EmbeddingClient {
+
+    private static final Logger log = LoggerFactory.getLogger(OllamaEmbeddingClient.class);
 
     // 最大文本数
     private static final int MAX_BATCH_SIZE = 8;
@@ -79,8 +83,10 @@ public class OllamaEmbeddingClient implements EmbeddingClient {
                         .retrieve()//把前面拼好的方法（POST）、路径（/api/embed）、请求体（EmbedRequest JSON）、超时配置等真正发给 Ollama
                         .body(EmbedResponse.class);//饭序列化成EmbedResponse
             } catch (RestClientException ex) {
+                // 服务地址属于内部拓扑信息，不下发到响应里；需要排查时看服务端 debug 日志。
+                log.debug("Ollama embedding request failed against {}", properties.getBaseUrl(), ex);
                 throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-                        "Ollama embedding 请求失败，请确认服务地址：" + properties.getBaseUrl());
+                        "Ollama embedding 服务暂时不可用，请联系管理员检查向量服务配置");
             }
             //校验空和返回数量是否与输入一致
             if (response == null || response.embeddings() == null

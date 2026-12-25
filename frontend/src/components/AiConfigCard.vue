@@ -189,7 +189,9 @@ onMounted(loadSettings)
         <div v-if="!settings.canEdit" class="ai-readonly">
           <el-descriptions :column="2" border>
             <el-descriptions-item label="提供方">{{ settings.provider }}</el-descriptions-item>
-            <el-descriptions-item label="服务地址">{{ settings.baseUrl }}</el-descriptions-item>
+            <el-descriptions-item label="服务地址">
+              {{ settings.baseUrl || (settings.configured ? '已配置（地址仅管理员可见）' : '—') }}
+            </el-descriptions-item>
             <el-descriptions-item label="模型">{{ settings.model }}</el-descriptions-item>
             <el-descriptions-item label="配置状态">
               <el-tag

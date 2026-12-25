@@ -4,13 +4,15 @@
  * 代码逻辑：
  * 1. search() 先做边界校验：topK 必须落在 1~20，query 去空白后不能为空，否则抛 PARAM_INVALID；随后把查询文本向量化并校验返回单条有效向量。
  * 2. 只保留当前用户 indexStatus=INDEXED 的未删除笔记，再按 userId 读取其全部分块，逐块跳过非本人、笔记未命中或向量缺失/长度不一致的数据，用余弦相似度算分，异常解析仅 warn 跳过；最后按 score 倒序截取 topK。
- * 3. settings() 统计该用户笔记总数与 PENDING/PROCESSING/INDEXED/FAILED 各状态数量，并带上 provider、baseUrl、model、dimension 供前端展示。
+ * 3. settings() 统计该用户笔记总数与 PENDING/PROCESSING/INDEXED/FAILED 各状态数量，并带上 provider、model、dimension 供前端展示；
+ *    baseUrl 仅对 ADMIN 返回真实地址，非管理员返回空字符串，避免暴露内网 embedding 服务拓扑。
  * 4. reindex() 标注 @Transactional，把该用户全部未删除笔记状态批量置为 PENDING（用 setSql("updated_at = updated_at") 避免误触发时间更新）后发布 NoteReindexAllEvent 异步重建，返回待重建数量。
  * 5. activeNotes() 统一以 userId + isDeleted=false 查询做用户隔离与软删除过滤，cosine() 对维度不等、空向量分别抛异常或返回 0。
  */
 package com.campus.notes.rag;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.campus.notes.auth.AuthUser;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
 import com.campus.notes.note.Note;
@@ -156,7 +158,7 @@ public class RagSearchService {
     }
 
     // 查询当前用户有效笔记的索引状态分布，并把当前生效的向量化配置一起打包返回
-    public RagSettingsResponse settings(Long userId) {
+    public RagSettingsResponse settings(Long userId, AuthUser actor) {
         List<Note> notes = activeNotes(userId);
         // indexed（INDEXED）：已完成向量化建索引，可参与语义搜索。
         long indexed = 0;
@@ -181,7 +183,7 @@ public class RagSearchService {
         return new RagSettingsResponse(
                 // 告诉前端当前系统使用的是哪家服务商、接口地址、模型名称以及向量维度，方便用户确认当前生效的配置
                 properties.getProvider(),
-                properties.getBaseUrl(),
+                actor != null && "ADMIN".equalsIgnoreCase(actor.role()) ? properties.getBaseUrl() : "",
                 properties.getModel(),
                 properties.getDimension(),
                 // 告诉前端一共有多少篇有效笔记，以及已建好、排队中、处理中、失败的各自有多少篇，用于展示进度或提示是否需要重建索引

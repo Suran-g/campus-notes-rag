@@ -151,7 +151,7 @@ onBeforeUnmount(() => {
               {{ settings?.provider ?? '—' }}
             </el-descriptions-item>
             <el-descriptions-item label="服务地址">
-              {{ settings?.baseUrl ?? '—' }}
+              {{ settings ? settings.baseUrl || '已配置（地址仅管理员可见）' : '—' }}
             </el-descriptions-item>
             <el-descriptions-item label="模型">
               {{ settings?.model ?? '—' }}

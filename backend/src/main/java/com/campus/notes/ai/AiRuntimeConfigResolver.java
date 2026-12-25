@@ -3,7 +3,8 @@
  * 所属层次：业务层（Service）
  * 代码逻辑：
  * 1. 无在线覆盖行时直接使用 AiProperties 的 provider/baseUrl/model 与 effectiveApiKey()。
- * 2. 有覆盖行时 provider/baseUrl/model 取覆盖值；Key 优先解密数据库密文，没有密文或解密失败则回退环境变量 Key。
+ * 2. 有覆盖行时 provider/baseUrl/model 取覆盖值；Key 优先解密数据库密文，没有密文或解密失败则回退环境变量 Key；
+ *    覆盖行的 baseUrl 在使用时再过一次 AiBaseUrlPolicy 校验（防止保存后被改库绕过保存时校验），失败则整体回退环境变量配置。
  * 3. 每次 current() 都重新读取数据库，保存设置后下一次请求立即生效，无需重启。
  * 4. 解密失败只记录不含密文的告警日志并回退环境变量，不让接口 500。
  */
@@ -27,12 +28,14 @@ public class AiRuntimeConfigResolver implements AiConfigProvider {
     private final AiProperties properties;
     private final AiSettingMapper settingMapper;
     private final AiSettingsCipher cipher;
+    private final AiBaseUrlPolicy baseUrlPolicy;
 
     public AiRuntimeConfigResolver(AiProperties properties, AiSettingMapper settingMapper,
-                                   AiSettingsCipher cipher) {
+                                   AiSettingsCipher cipher, AiBaseUrlPolicy baseUrlPolicy) {
         this.properties = properties;
         this.settingMapper = settingMapper;
         this.cipher = cipher;
+        this.baseUrlPolicy = baseUrlPolicy;
     }
 
     @Override
@@ -40,14 +43,18 @@ public class AiRuntimeConfigResolver implements AiConfigProvider {
         AiSetting saved = settingMapper.selectById(SINGLETON_ID);
         String environmentKey = properties.effectiveApiKey();
         if (saved == null) {
-            return new AiRuntimeConfig(
-                    normalize(properties.getProvider()),
-                    stripTrailingSlashes(normalize(properties.getBaseUrl())),
-                    normalize(properties.getModel()),
-                    environmentKey,
-                    environmentKey.isBlank() ? ApiKeySource.NONE : ApiKeySource.ENVIRONMENT,
-                    false,
-                    null);
+            return environmentConfig(environmentKey);
+        }
+
+        String runtimeBaseUrl = stripTrailingSlashes(normalize(saved.getBaseUrl()));
+        try {
+            // 使用时再校验一次：保存校验与真实请求之间存在 DNS rebinding / 直接改库的窗口。
+            baseUrlPolicy.validateHttpsPublicUrl(runtimeBaseUrl);
+        } catch (RuntimeException ex) {
+            // baseUrl 属于管理员配置数据，记录具体地址便于排查；绝不记录任何 Key。
+            log.warn("Stored AI base URL failed policy revalidation, falling back to environment configuration: baseUrl={}",
+                    runtimeBaseUrl);
+            return environmentConfig(environmentKey);
         }
 
         String runtimeKey = decryptSafely(saved.getApiKeyCiphertext());
@@ -68,12 +75,23 @@ public class AiRuntimeConfigResolver implements AiConfigProvider {
         }
         return new AiRuntimeConfig(
                 normalize(saved.getProvider()),
-                stripTrailingSlashes(normalize(saved.getBaseUrl())),
+                runtimeBaseUrl,
                 normalize(saved.getModel()),
                 apiKey,
                 source,
                 true,
                 saved.getUpdatedAt());
+    }
+
+    private AiRuntimeConfig environmentConfig(String environmentKey) {
+        return new AiRuntimeConfig(
+                normalize(properties.getProvider()),
+                stripTrailingSlashes(normalize(properties.getBaseUrl())),
+                normalize(properties.getModel()),
+                environmentKey,
+                environmentKey.isBlank() ? ApiKeySource.NONE : ApiKeySource.ENVIRONMENT,
+                false,
+                null);
     }
 
     private String decryptSafely(String ciphertext) {

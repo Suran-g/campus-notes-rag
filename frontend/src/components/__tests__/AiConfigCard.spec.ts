@@ -40,6 +40,14 @@ const environmentSettings: AiSettings = {
   canEdit: false,
 }
 
+const maskedBaseUrlSettings: AiSettings = {
+  ...environmentSettings,
+  baseUrl: '',
+  configured: true,
+  apiKeyMasked: '••••••••',
+  apiKeySource: 'environment',
+}
+
 function mountCard() {
   return mount(AiConfigCard, { global: { plugins: [ElementPlus] } })
 }
@@ -66,6 +74,15 @@ describe('AiConfigCard', () => {
     expect(wrapper.text()).toContain('https://api.deepseek.com')
     expect(wrapper.text()).toContain('AI 配置由管理员统一管理')
     expect(wrapper.text()).toContain('AI 服务尚未配置')
+  })
+
+  it('hides the service address for non-admins when the backend masks it', async () => {
+    getAiSettings.mockResolvedValue(maskedBaseUrlSettings)
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已配置（地址仅管理员可见）')
+    expect(wrapper.text()).not.toContain('api.deepseek.com')
   })
 
   it('saves the edited config and never keeps the key in the form or rendered html', async () => {

@@ -93,6 +93,10 @@ class AiBaseUrlPolicyTest {
                 "https://[fc00::1]/v1",
                 "https://[fe80::1]/v1",
                 "https://[::ffff:127.0.0.1]/v1",
+                "https://[64:ff9b::7f00:1]/v1",
+                "https://[64:ff9b:1::7f00:1]/v1",
+                "https://[2002:7f00:1::]/v1",
+                "https://[2001:0:1:2::]/v1",
         }) {
             assertThatThrownBy(() -> policy.validateHttpsPublicUrl(url))
                     .as(url)

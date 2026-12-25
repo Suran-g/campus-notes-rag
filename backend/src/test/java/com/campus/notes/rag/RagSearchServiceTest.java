@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.campus.notes.auth.AuthUser;
 import com.campus.notes.note.Note;
 import com.campus.notes.note.NoteMapper;
 import com.campus.notes.rag.dto.RagSearchResponse;
@@ -39,6 +40,8 @@ import org.springframework.context.ApplicationEventPublisher;
 class RagSearchServiceTest {
 
     private static final long USER_ID = 9L;
+    private static final AuthUser ACTOR = new AuthUser(USER_ID, "tester", "STUDENT");
+    private static final AuthUser ADMIN = new AuthUser(USER_ID, "admin", "ADMIN");
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Mock
@@ -115,10 +118,10 @@ class RagSearchServiceTest {
                 note(4L, "Processing", "PROCESSING"),
                 note(5L, "Failed", "FAILED")));
 
-        RagSettingsResponse response = service().settings(USER_ID);
+        RagSettingsResponse response = service().settings(USER_ID, ACTOR);
 
         assertThat(response.provider()).isEqualTo("local");
-        assertThat(response.baseUrl()).isEqualTo("http://localhost:11434");
+        assertThat(response.baseUrl()).isEmpty();
         assertThat(response.model()).isEqualTo("test-model");
         assertThat(response.dimension()).isEqualTo(2);
         assertThat(response.totalNotes()).isEqualTo(5);
@@ -126,6 +129,7 @@ class RagSearchServiceTest {
         assertThat(response.pendingNotes()).isEqualTo(1);
         assertThat(response.processingNotes()).isEqualTo(1);
         assertThat(response.failedNotes()).isEqualTo(1);
+        assertThat(service().settings(USER_ID, ADMIN).baseUrl()).isEqualTo("http://localhost:11434");
         verifyNoInteractions(embeddingClient, noteChunkMapper);
     }
 

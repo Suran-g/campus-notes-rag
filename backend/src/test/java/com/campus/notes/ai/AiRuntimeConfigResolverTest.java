@@ -7,6 +7,7 @@ package com.campus.notes.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import java.net.InetAddress;
 import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -23,11 +24,13 @@ class AiRuntimeConfigResolverTest {
 
     private final AiProperties properties = new AiProperties();
     private final AiSettingsCipher cipher = new AiSettingsCipher("resolver-test-secret");
+    private final AiBaseUrlPolicy baseUrlPolicy = new AiBaseUrlPolicy(
+            host -> new InetAddress[] {InetAddress.getByName("93.184.216.34")});
     private AiRuntimeConfigResolver resolver;
 
     @BeforeEach
     void setUp() {
-        resolver = new AiRuntimeConfigResolver(properties, settingMapper, cipher);
+        resolver = new AiRuntimeConfigResolver(properties, settingMapper, cipher, baseUrlPolicy);
     }
 
     @Test
@@ -105,8 +108,32 @@ class AiRuntimeConfigResolverTest {
 
         AiRuntimeConfig config = resolver.current();
 
-        assertThat(config.apiKey()).isEmpty();
-        assertThat(config.apiKeySource()).isEqualTo(AiRuntimeConfig.ApiKeySource.NONE);
+        // http 的覆盖地址在使用时校验失败，整体回退环境变量配置（环境 Key 仍只发往环境配置的地址）。
+        assertThat(config.baseUrl()).isEqualTo("https://api.example.com");
+        assertThat(config.apiKey()).isEqualTo("env-key");
+        assertThat(config.apiKeySource()).isEqualTo(AiRuntimeConfig.ApiKeySource.ENVIRONMENT);
+    }
+
+    @Test
+    void runtimeRowFailingBaseUrlRevalidationFallsBackToEnvironment() {
+        AiBaseUrlPolicy rejectingPolicy = new AiBaseUrlPolicy(host -> {
+            throw new java.net.UnknownHostException(host);
+        });
+        resolver = new AiRuntimeConfigResolver(properties, settingMapper, cipher, rejectingPolicy);
+        properties.setProvider("glm");
+        properties.setBaseUrl("https://open.bigmodel.cn/api/paas/v4");
+        properties.setModel("glm-4.5");
+        properties.setApiKey("env-key");
+        when(settingMapper.selectById(1)).thenReturn(
+                setting("https://unresolvable.invalid/v1", "model-online", cipher.encrypt("runtime-secret")));
+
+        AiRuntimeConfig config = resolver.current();
+
+        assertThat(config.baseUrl()).isEqualTo("https://open.bigmodel.cn/api/paas/v4");
+        assertThat(config.model()).isEqualTo("glm-4.5");
+        assertThat(config.apiKey()).isEqualTo("env-key");
+        assertThat(config.apiKeySource()).isEqualTo(AiRuntimeConfig.ApiKeySource.ENVIRONMENT);
+        assertThat(config.runtimeOverride()).isFalse();
     }
 
     @Test

@@ -76,7 +76,9 @@ class AiSettingsServiceTest {
         assertThat(adminResponse.apiKeySource()).isEqualTo("runtime");
         assertThat(adminResponse.runtimeOverride()).isTrue();
         assertThat(adminResponse.canEdit()).isTrue();
+        assertThat(adminResponse.baseUrl()).isEqualTo(runtimeConfig("sk-real-secret-value", true).baseUrl());
         assertThat(studentResponse.canEdit()).isFalse();
+        assertThat(studentResponse.baseUrl()).isEmpty();
         assertThat(studentResponse.apiKeySource()).isEqualTo("runtime");
     }
 

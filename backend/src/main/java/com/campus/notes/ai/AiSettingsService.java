@@ -2,7 +2,8 @@
  * 文件作用：AI 配置的业务服务：查询生效配置（掩码展示）、管理员在线修改/清除覆盖、校验参数并测试连接。
  * 所属层次：业务层（Service）
  * 代码逻辑：
- * 1. get 读取 AiRuntimeConfigResolver 的结果，返回 provider/baseUrl/model、configured、固定掩码与 Key 来源；不返回明文 Key。
+ * 1. get 读取 AiRuntimeConfigResolver 的结果，返回 provider/baseUrl/model、configured、固定掩码与 Key 来源；不返回明文 Key；
+ *    baseUrl 只对 ADMIN 返回真实地址，非管理员返回空字符串，避免向普通用户暴露内网/服务拓扑。
  * 2. update 校验 provider/baseUrl/model/Key（baseUrl 仅允许公网 HTTPS），按需加密保存新 Key、保持或清除 Key；修改 baseUrl 来源时必须同时提供新 Key 或清除 Key，写审计日志（只记录操作者与变更字段，不记录 Key）。方法加了 @Transactional。
  * 3. clear 删除单例覆盖行，恢复环境变量配置，同样写审计日志。
  * 4. testConnection 允许用草稿 provider/model 向当前 baseUrl 发一次最小请求；只有请求显式传入 apiKey 时才允许替换 baseUrl，且草稿 baseUrl 必须是公网 HTTPS。失败包装为可读错误，不回显上游响应体。
@@ -159,9 +160,10 @@ public class AiSettingsService {
 
     private AiSettingsResponse toResponse(AiRuntimeConfig config, AuthUser actor) {
         boolean configured = config.configured();
+        boolean admin = actor != null && "ADMIN".equalsIgnoreCase(actor.role());
         return new AiSettingsResponse(
                 config.provider(),
-                config.baseUrl(),
+                admin ? config.baseUrl() : "",
                 config.model(),
                 configured,
                 configured ? MASK : "",

@@ -54,7 +54,7 @@ public class RagController {
     @GetMapping("/settings")
     public ApiResponse<RagSettingsResponse> settings(
             @AuthenticationPrincipal AuthUser authUser) {
-        return ApiResponse.ok(ragSearchService.settings(currentUserId(authUser)));
+        return ApiResponse.ok(ragSearchService.settings(currentUserId(authUser), authUser));
     }
 
     @PostMapping("/reindex")
