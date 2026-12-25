@@ -15,7 +15,7 @@
 
 ## 提交规范
 
-提交信息与 PR 标题统一使用 Conventional Commits：
+提交信息、Issue 与 PR 标题统一使用 Conventional Commits：
 
 ```text
 type(scope): summary
@@ -44,11 +44,11 @@ scope 可选；填写时只能写一个范围：
 
 ### summary
 
-- 使用简短英文说明“做了什么”
-- 小写开头，末尾不加句号
+- 提交信息的 summary 使用简短英文说明“做了什么”，小写开头，末尾不加句号
+- Issue 与 PR 标题的 summary 可使用简短中文或英文，末尾不加句号；`type(scope):` 前缀与 scope 规则保持不变
 - 避免 `update`、`fix bug`、`修改代码` 等空泛描述
 
-示例：
+示例（提交信息）：
 
 ```text
 feat(rag): add semantic search indexing
@@ -56,6 +56,13 @@ fix(files): enforce storage path boundary
 test(notes): cover persistence and user isolation
 docs(auth): add JWT module comments
 ci: add backend and frontend workflows
+```
+
+示例（Issue / PR 标题可使用中文 summary）：
+
+```text
+feat(ai): 为 AI 问答增加每日用量配额
+fix(notes): 深链接指向已删除笔记时给出提示
 ```
 
 ### 提交粒度
@@ -76,7 +83,7 @@ Issues 统一使用 GitHub Issues 管理，目标仓库为 `Suran-g/campus-notes
 
 ### 标题与正文
 
-- 标题保持简短明确，推荐沿用 `type(scope): summary`，scope 可省略。
+- 标题保持简短明确，推荐沿用 `type(scope): summary`，scope 可省略；Issue 标题的 summary 可使用简短中文或英文，保持 `type(scope):` 前缀与 scope 规则不变。
 - 正文简要说明：
   - 背景或问题
   - 期望行为
@@ -112,10 +119,13 @@ gh issue close <number>
 ## 分支与 PR
 
 - 分支名保持简短，推荐 `feature/<name>`、`fix/<name>`、`docs/<name>`、`chore/<name>`
-- PR 标题同样使用 `type(scope): summary`
+- PR 标题同样使用 `type(scope): summary`，summary 可使用简短中文或英文
 - PR 描述简要说明改动内容、原因和验证方式
-- `fix`、`chore`、`test` 类 PR 建议关联 Issue
+- 涉及用户可见页面/UI 改动（布局、样式、交互、用户可见文案、响应式适配等）的 PR，必须在 PR 描述中上传截图：至少附改后截图；视觉修复、布局改版或响应式适配补充改前/改后对照或窄屏截图。纯逻辑、接口或不可见改动在 PR 自检中注明“不涉及页面”即可
 - PR 保持聚焦，一个 PR 只解决一个逻辑问题
+- 先提 Issue 再实现：新功能、较大改动、涉及数据采集或新增外部依赖的改动，必须先有对应 Issue，等维护者回复确认方向后再动手实现；PR 描述用 `Fixes #N`（修复类）或 `Refs #N`（其余）关联
+- 可以免 Issue 的范围：错别字与注释、不改行为的测试补充、纯重构、紧急安全修复（事后补 Issue 并在 PR 中关联）
+- `fix`、`chore`、`test` 类 PR 建议关联 Issue
 
 ## 验证命令
 
