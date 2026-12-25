@@ -4,7 +4,8 @@
  * 所属层次：基础设施（统一响应/异常处理/请求追踪/限流）
  * 代码逻辑：
  * 1. 内部枚举 Action 定义各操作阈值与窗口：AI_CHAT 每分钟 10 次、RAG_SEARCH 每分钟 30 次、
- *    RAG_REINDEX 每 5 分钟 1 次、LOGIN 每分钟 10 次、REGISTER 每小时 10 次、CAPTCHA 每分钟 30 次。
+ *    RAG_REINDEX 每 5 分钟 1 次、LOGIN 每分钟 10 次、REGISTER 每小时 10 次、CAPTCHA 每分钟 30 次、
+ *    FILE_UPLOAD 每分钟 20 次。
  * 2. tryAcquire 以「key:action.name()」为计数键：String 重载支持任意维度（用户名/IP），
  *    Long 重载委托给 String 版本，既有 AI/RAG 按 userId 计数的调用保持不变；isLimited 只查询当前
  *    是否已达上限、不推进计数，供“先验验证码、仅失败计入凭据次数”的登录流程使用。
@@ -35,7 +36,8 @@ public class RateLimitService {
         RAG_REINDEX(1, Duration.ofMinutes(5)),
         LOGIN(10, Duration.ofMinutes(1)),
         REGISTER(10, Duration.ofHours(1)),
-        CAPTCHA(30, Duration.ofMinutes(1));
+        CAPTCHA(30, Duration.ofMinutes(1)),
+        FILE_UPLOAD(20, Duration.ofMinutes(1));
 
         private final int limit;
         private final long windowMillis;

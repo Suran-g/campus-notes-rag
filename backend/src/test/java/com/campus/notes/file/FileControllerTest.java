@@ -7,12 +7,16 @@
  * 3. list/upload/download/delete 分别断言 JSON 包装体的 code 与 data 字段，重点校验 Long 型 fileId 被序列化为字符串（如 "12"）。
  * 4. download 用例校验 Content-Type、Content-Length 以及 Content-Disposition 中的 attachment 与 filename*=UTF-8'' 编码。
  * 5. 通过 @Import(GlobalExceptionHandler.class) 引入全局异常处理器，验证跨用户访问时抛出的 BusinessException(RESOURCE_NOT_FOUND) 被映射为 404 与对应错误码。
+ * 6. upload 用例同时覆盖 FILE_UPLOAD 限流：放行时返回 201，超限（tryAcquire 返回 false）被映射为 429 TOO_MANY_REQUESTS 且不再触达服务层。
  */
 package com.campus.notes.file;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -51,6 +55,7 @@ import com.campus.notes.auth.AuthUser;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
 import com.campus.notes.common.GlobalExceptionHandler;
+import com.campus.notes.common.RateLimitService;
 import com.campus.notes.file.dto.FileDeleteResponse;
 import com.campus.notes.file.dto.FileDownload;
 import com.campus.notes.file.dto.FileResponse;
@@ -66,6 +71,9 @@ class FileControllerTest {
     @MockitoBean
     FileStorageService fileStorageService;
 
+    @MockitoBean
+    RateLimitService rateLimitService;
+
     private Authentication authentication;
 
     @BeforeEach
@@ -74,6 +82,9 @@ class FileControllerTest {
                 new AuthUser(9L, "alice", "STUDENT"), null,
                 List.of(new SimpleGrantedAuthority("ROLE_STUDENT")));
         TestSecurityContextHolder.setAuthentication(authentication);
+        // 默认放行限流；个别用例按需覆盖为 false。lenient 避免未走到上传的用例报未使用打桩
+        lenient().when(rateLimitService.tryAcquire(anyLong(), eq(RateLimitService.Action.FILE_UPLOAD)))
+                .thenReturn(true);
     }
 
     @AfterEach
@@ -105,6 +116,19 @@ class FileControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.fileId").value("12"))
                 .andExpect(jsonPath("$.data.name").value("notes.txt"));
+    }
+
+    @Test
+    void uploadRejectsWith429WhenUploadRateLimitReached() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
+        when(rateLimitService.tryAcquire(9L, RateLimitService.Action.FILE_UPLOAD)).thenReturn(false);
+
+        mockMvc.perform(multipart("/api/files").file(file).with(authentication(authentication)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+
+        verifyNoInteractions(fileStorageService);
     }
 
     @Test

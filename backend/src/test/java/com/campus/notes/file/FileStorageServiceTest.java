@@ -2,11 +2,11 @@
  * 文件作用：以纯 Mockito + 临时目录的方式验证文件存储服务 FileStorageService 的上传、下载、删除及各类安全边界。
  * 所属层次：测试层（JUnit 测试）
  * 代码逻辑：
- * 1. 使用 @ExtendWith(MockitoExtension.class) 与 @Mock FileAssetMapper 隔离数据库，并在 @BeforeEach 中把 FileStorageProperties 的 uploadDir 指向 @TempDir 临时目录后手工构造被测服务。
- * 2. 上传用例用 ArgumentCaptor 捕获插入的 FileAsset，校验按 userId 分目录、文件名以 UUID 为前缀并保留小写扩展名，且磁盘文件真实写入。
+ * 1. 使用 @ExtendWith(MockitoExtension.class) 与 @Mock FileAssetMapper 隔离数据库，并在 @BeforeEach 中把 FileStorageProperties 的 uploadDir 指向 @TempDir 临时目录后手工构造被测服务与事务提交器 FileStorageTx。
+ * 2. 上传用例用 ArgumentCaptor 捕获插入的 FileAsset，校验按 userId 分目录、文件名以 UUID 为前缀并保留小写扩展名、磁盘文件以最终名真实写入，且目录中不残留 tmp- 前缀的临时文件（临时文件从不进入元数据，下载/删除只能按元数据的 storedName 命中）。
  * 3. 覆盖边界校验：非法扩展名、空文件、超过 maxSizeBytes、用户文件数达到 maxFileCount、累计字节超过 maxTotalBytes 均抛 PARAM_INVALID 且不插入元数据。
  * 4. 覆盖安全处理：原始文件名只取 basename 防止路径穿越，下载/删除时校验目标路径仍在用户目录内，并借助 createSymlinkOrAbort 在支持软链接的平台上断言软链接越权被拒绝（不支持时用 Assumptions 跳过）。
- * 5. 覆盖一致性降级：数据库 insert 抛 DuplicateKeyException 或流拷贝中途失败时，已落盘的物理文件被清理，不残留脏数据。
+ * 5. 覆盖一致性降级：数据库 insert 抛 DuplicateKeyException、流拷贝中途失败或配额校验拒绝时，临时文件与最终文件都被清理，不残留脏数据。
  * 6. 覆盖配额串行化：upload 在读取配额前先对 user 行加锁（lockUser），用户不存在时按 RESOURCE_NOT_FOUND 拒绝且不落盘。
  */
 package com.campus.notes.file;
@@ -72,6 +72,7 @@ class FileStorageServiceTest {
 
     private FileStorageProperties properties;
     private FileStorageService fileStorageService;
+    private FileStorageTx fileStorageTx;
 
     @BeforeAll
     static void initTableInfo() {
@@ -84,7 +85,8 @@ class FileStorageServiceTest {
     void setUp() {
         properties = new FileStorageProperties();
         properties.setUploadDir(tempDir);
-        fileStorageService = new FileStorageService(fileAssetMapper, properties);
+        fileStorageTx = new FileStorageTx(fileAssetMapper, properties);
+        fileStorageService = new FileStorageService(fileAssetMapper, properties, fileStorageTx);
         // 默认视为用户存在；个别用例按需覆盖为 null。lenient 避免未走到配额校验的用例报未使用打桩
         lenient().when(fileAssetMapper.lockUser(anyLong())).thenAnswer(invocation -> invocation.getArgument(0));
     }
@@ -147,6 +149,11 @@ class FileStorageServiceTest {
         assertThat(asset.getSortOrder()).isZero();
         assertThat(stored).exists();
         assertThat(Files.readString(stored)).isEqualTo("hello");
+        // 临时文件必须已被改名为最终文件，目录里不残留 tmp- 前缀文件，且 storedName 不以 tmp- 开头。
+        assertThat(asset.getStoredName()).doesNotStartWith("tmp-");
+        try (var paths = Files.list(tempDir.resolve("9"))) {
+            assertThat(paths).hasSize(1);
+        }
     }
 
     @Test
@@ -253,8 +260,9 @@ class FileStorageServiceTest {
     void uploadRejectsWhenUserTotalBytesWouldExceedQuota() {
         properties.setMaxTotalBytes(10);
         when(fileAssetMapper.selectList(any())).thenReturn(List.of(asset("existing.txt")));
+        // 内容校验现在先于配额执行，占位字节必须能通过文本魔数校验（不含 NUL）。
         MockMultipartFile file = new MockMultipartFile(
-                "file", "new.txt", "text/plain", new byte[5]);
+                "file", "new.txt", "text/plain", new byte[] {'x', 'x', 'x', 'x', 'x'});
 
         assertThatThrownBy(() -> fileStorageService.upload(9L, file))
                 .isInstanceOfSatisfying(BusinessException.class, e -> {
@@ -403,6 +411,78 @@ class FileStorageServiceTest {
     }
 
     @Test
+    void failedInsertLeavesNoTempFileBehind() throws Exception {
+        when(fileAssetMapper.insert(any(FileAsset.class)))
+                .thenThrow(new DuplicateKeyException("duplicate"));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.txt", "text/plain", new byte[] {1});
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOf(DuplicateKeyException.class);
+
+        // 失败后用户目录必须为空：临时文件（tmp- 前缀）与最终文件都不残留。
+        Path userDirectory = tempDir.resolve("9");
+        assertThat(userDirectory).exists();
+        try (var paths = Files.list(userDirectory)) {
+            assertThat(paths).isEmpty();
+        }
+    }
+
+    @Test
+    void quotaRejectionDeletesTempFileAndTouchesNoMetadata() throws Exception {
+        properties.setMaxFileCount(1);
+        when(fileAssetMapper.selectList(any())).thenReturn(List.of(asset("existing.txt")));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "new.txt", "text/plain", new byte[] {1});
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        // 配额拒绝发生在临时文件已落盘之后，拒绝路径必须把临时文件清掉。
+        try (var paths = Files.list(tempDir.resolve("9"))) {
+            assertThat(paths).isEmpty();
+        }
+        verify(fileAssetMapper, never()).insert(any(FileAsset.class));
+    }
+
+    @Test
+    void tempFilesAreNeverReachableThroughMetadata() throws Exception {
+        when(fileAssetMapper.insert(any(FileAsset.class))).thenAnswer(invocation -> {
+            FileAsset asset = invocation.getArgument(0);
+            asset.setFileId(12L);
+            return 1;
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.txt", "text/plain", "content".getBytes(StandardCharsets.UTF_8));
+
+        FileResponse response = fileStorageService.upload(9L, file);
+
+        // 下载只按元数据的 storedName 解析路径，tmp- 前缀的临时名从不进入元数据，因此永远不可下载。
+        ArgumentCaptor<FileAsset> captor = ArgumentCaptor.forClass(FileAsset.class);
+        verify(fileAssetMapper).insert(captor.capture());
+        assertThat(captor.getValue().getStoredName()).doesNotStartWith("tmp-");
+        when(fileAssetMapper.selectOne(any())).thenReturn(captor.getValue());
+        FileDownload download = fileStorageService.download(9L, response.fileId());
+        assertThat(download.resource().getInputStream().readAllBytes())
+                .isEqualTo("content".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void contentValidationRunsBeforeAnyDiskWriteOrDatabaseAccess() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "fake.pdf", "application/pdf", "hello".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        verifyNoInteractions(fileAssetMapper);
+        // 内容校验失败发生在创建用户目录/临时落盘之前。
+        assertThat(tempDir.resolve("9")).doesNotExist();
+    }
+
+    @Test
     void downloadReturnsOwnedFile() throws Exception {
         Path userDirectory = Files.createDirectories(tempDir.resolve("9"));
         Files.writeString(userDirectory.resolve("stored.txt"), "content");
@@ -526,6 +606,8 @@ class FileStorageServiceTest {
             public int read(byte[] bytes, int offset, int length) throws IOException {
                 if (firstRead) {
                     firstRead = false;
+                    // 先供给完整的嗅探窗口（8192 字节），让嗅探通过、失败落在拷贝阶段。
+                    Arrays.fill(bytes, offset, offset + length, (byte) 'x');
                     bytes[offset] = 'x';
                     return 1;
                 }
@@ -543,9 +625,8 @@ class FileStorageServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_ERROR));
 
-        try (var paths = Files.list(tempDir.resolve("9"))) {
-            assertThat(paths.toList()).isEmpty();
-        }
+        // 嗅探阶段即失败，发生在创建用户目录/临时落盘之前，不应留下任何文件。
+        assertThat(tempDir.resolve("9")).doesNotExist();
         verify(fileAssetMapper, never()).insert(any(FileAsset.class));
     }
 
