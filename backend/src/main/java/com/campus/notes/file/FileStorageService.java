@@ -6,7 +6,8 @@
  * 2. upload 在事务内执行：依次校验空文件、单文件大小、扩展名白名单（大小写归一），再用 UUID 生成 storedName；随后 enforceUserQuota 先对 user 行加 FOR UPDATE 再校验文件数与总容量，使同一用户的并发上传在此串行化，Files.copy 不带 REPLACE_EXISTING 以“仅新建”方式落盘防止跟随符号链接，落盘或 insert 失败时 cleanupFailedUpload 清理残留文件。
  * 3. download/delete 均先经 requireOwnedFile 以 fileId+userId 双条件查询，不存在即抛 RESOURCE_NOT_FOUND，实现越权访问与用户隔离；删除时在事务内先删元数据，提交成功后再物理删除磁盘文件，物理删除失败只记录告警（重试幂等），避免数据库失败导致文件已丢失。
  * 4. 所有路径都经 storageRoot/userDirectory/storedPath/realTarget 做 toAbsolutePath+normalize+startsWith 校验并拒绝符号链接，防止目录穿越逃逸上传根目录。
- * 5. 磁盘 IOException 统一包装为 BusinessException(INTERNAL_ERROR) 抛出，并在清理失败时用 addSuppressed 保留原始异常链，避免静默降级。
+ * 5. upload/baseName 在落盘前校验原始文件名长度不超过 255（original_name 列上限），超长按 PARAM_INVALID 拒绝。
+ * 6. 磁盘 IOException 统一包装为 BusinessException(INTERNAL_ERROR) 抛出，并在清理失败时用 addSuppressed 保留原始异常链，避免静默降级。
  */
 package com.campus.notes.file;
 
@@ -51,6 +52,7 @@ public class FileStorageService {
     private static final Logger log = LoggerFactory.getLogger(FileStorageService.class);
     private static final String DEFAULT_CONTENT_TYPE = "application/octet-stream";
     private static final int SNIFF_BYTES = 8192;
+    private static final int MAX_ORIGINAL_NAME_LENGTH = 255;
     private static final Map<String, String> FIXED_CONTENT_TYPES = Map.of(
             "pdf", "application/pdf",
             "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -83,6 +85,11 @@ public class FileStorageService {
     /**
      * 按前端提交的顺序重排当前用户的全部资料。必须提交完整且不重复的 ID 集合；
      * 任何不属于当前用户、缺失或多余的 ID 都按“列表已变化”拒绝，避免越权重排或只排一部分。
+     *
+     * <p>TODO(#50)：尚未与上传串行化。upload 按“现有最小 sort_order - 1”计算新文件的排序值，
+     * 但在 main 上既不在事务内也不持有任何锁；本方法只锁已存在的 file_asset 行，拦不住并发的 insert。
+     * 两者交错时会出现重复的 sort_order（列表退回按 fileId 倒序）。#50 合入后在此处、
+     * FOR UPDATE 查询之前先调用 fileAssetMapper.lockUser(userId)，与 enforceUserQuota 锁同一行。
      */
     @Transactional
     public List<FileResponse> reorder(Long userId, List<Long> fileIds) {
@@ -365,6 +372,10 @@ public class FileStorageService {
         String baseName = normalized.substring(normalized.lastIndexOf('/') + 1);
         if (baseName.isBlank()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "文件名不能为空");
+        }
+        // file_asset.original_name 为 VARCHAR(255)，按字符数（与 MySQL utf8mb4 语义一致）在落盘前拦截。
+        if (baseName.length() > MAX_ORIGINAL_NAME_LENGTH) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "文件名过长");
         }
         return baseName;
     }

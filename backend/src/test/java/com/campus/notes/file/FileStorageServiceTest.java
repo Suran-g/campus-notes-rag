@@ -277,6 +277,36 @@ class FileStorageServiceTest {
     }
 
     @Test
+    void uploadRejectsOverLongOriginalNameBeforeWritingFile() {
+        String longName = "a".repeat(256) + ".txt";
+        MockMultipartFile file = new MockMultipartFile(
+                "file", longName, "text/plain", new byte[] {1});
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("文件名过长");
+                });
+
+        verifyNoInteractions(fileAssetMapper);
+        assertThat(tempDir.resolve("9")).doesNotExist();
+    }
+
+    @Test
+    void uploadAcceptsOriginalNameAtMaxLength() {
+        String maxName = "笔".repeat(251) + ".txt";
+        assertThat(maxName.length()).isEqualTo(255);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "dir/" + maxName, "text/plain", new byte[] {1});
+
+        fileStorageService.upload(9L, file);
+
+        ArgumentCaptor<FileAsset> captor = ArgumentCaptor.forClass(FileAsset.class);
+        verify(fileAssetMapper).insert(captor.capture());
+        assertThat(captor.getValue().getOriginalName()).isEqualTo(maxName);
+    }
+
+    @Test
     void uploadInsertsBeforeExistingSortOrder() {
         FileAsset existing = asset("existing.txt");
         existing.setSortOrder(5);
