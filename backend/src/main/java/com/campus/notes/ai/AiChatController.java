@@ -10,6 +10,7 @@
  */
 package com.campus.notes.ai;
 
+import java.time.LocalDate;
 import java.util.concurrent.Semaphore;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,7 +33,6 @@ import com.campus.notes.common.ApiResponse;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
 import com.campus.notes.common.RateLimitService;
-
 import jakarta.validation.Valid;
 
 @RestController
@@ -44,12 +44,14 @@ public class AiChatController {
     private final AiChatService aiChatService;
     private final RateLimitService rateLimitService;
     private final AiSettingsService aiSettingsService;
+    private final AiUsageService aiUsageService;
 
     public AiChatController(AiChatService aiChatService, RateLimitService rateLimitService,
-                            AiSettingsService aiSettingsService) {
+                            AiSettingsService aiSettingsService, AiUsageService aiUsageService) {
         this.aiChatService = aiChatService;
         this.rateLimitService = rateLimitService;
         this.aiSettingsService = aiSettingsService;
+        this.aiUsageService = aiUsageService;
     }
 
     private final Semaphore chatSlots = new Semaphore(MAX_CONCURRENT_REQUESTS);
@@ -65,6 +67,14 @@ public class AiChatController {
         if (!rateLimitService.tryAcquire(userId, RateLimitService.Action.AI_CHAT)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS,
                     "AI 问答请求过于频繁，请稍后再试");
+        }
+        // 每日配额在请求进入时即计数（即使后续模型调用失败也计入当日额度），并先于并发信号量判断
+        if (!aiUsageService.tryRecord(userId, LocalDate.now())) {
+            String message = aiUsageService.exceededKind(userId, LocalDate.now())
+                    == AiUsageService.QuotaKind.USER
+                    ? "您今日的 AI 问答额度已用完，请明天再试"
+                    : "全站今日 AI 问答额度已用完，请明天再试";
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, message);
         }
         if (!chatSlots.tryAcquire()) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS,

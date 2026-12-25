@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -60,6 +61,9 @@ class AiChatControllerTest {
     @MockitoBean
     AiSettingsService aiSettingsService;
 
+    @MockitoBean
+    AiUsageService aiUsageService;
+
     private static final AuthUser ADMIN = new AuthUser(1L, "admin", "ADMIN");
     private static final AuthUser STUDENT = new AuthUser(2L, "alice", "STUDENT");
 
@@ -82,6 +86,45 @@ class AiChatControllerTest {
         return new AiSettingsResponse("deepseek", "https://api.deepseek.com", "deepseek-chat",
                 true, "••••••••", "runtime", true, canEdit,
                 LocalDateTime.of(2026, 12, 22, 10, 0));
+    }
+
+    @Test
+    void quotaDeniedReturnsTooManyRequestsWithoutCallingChatService() throws Exception {
+        setUser(STUDENT);
+        when(rateLimitService.tryAcquire(any(Long.class), any(RateLimitService.Action.class))).thenReturn(true);
+        when(aiUsageService.tryRecord(eq(STUDENT.userId()), any(LocalDate.class)))
+                .thenReturn(false);
+        when(aiUsageService.exceededKind(eq(STUDENT.userId()), any(LocalDate.class)))
+                .thenReturn(AiUsageService.QuotaKind.USER);
+
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"你好\"}")
+                        .with(authentication(authFor(STUDENT))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andExpect(jsonPath("$.message").value("您今日的 AI 问答额度已用完，请明天再试"));
+
+        verifyNoInteractions(aiChatService);
+    }
+
+    @Test
+    void globalQuotaDeniedUsesGlobalMessage() throws Exception {
+        setUser(STUDENT);
+        when(rateLimitService.tryAcquire(any(Long.class), any(RateLimitService.Action.class))).thenReturn(true);
+        when(aiUsageService.tryRecord(eq(STUDENT.userId()), any(LocalDate.class)))
+                .thenReturn(false);
+        when(aiUsageService.exceededKind(eq(STUDENT.userId()), any(LocalDate.class)))
+                .thenReturn(AiUsageService.QuotaKind.GLOBAL);
+
+        mockMvc.perform(post("/api/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"你好\"}")
+                        .with(authentication(authFor(STUDENT))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value("全站今日 AI 问答额度已用完，请明天再试"));
+
+        verifyNoInteractions(aiChatService);
     }
 
     @Test

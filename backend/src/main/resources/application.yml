@@ -57,6 +57,9 @@ ai:
   glm-api-key: ${GLM_API_KEY:}
   timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
   max-tokens: ${AI_MAX_TOKENS:1024}
+  # 每日配额（次数）：单用户 200 次/天，全站 2000 次/天；设为 0 表示不限制。
+  daily-user-limit: ${AI_DAILY_USER_LIMIT:200}
+  daily-global-limit: ${AI_DAILY_GLOBAL_LIMIT:2000}
   # 在线保存的 AI Key 使用 AES-256-GCM 加密后入库；留空时回退 jwt.secret。
   settings-encryption-key: ${AI_SETTINGS_ENCRYPTION_KEY:}
 
