@@ -74,7 +74,7 @@ campus-notes-rag/
 │       ├── main/resources/
 │       │   ├── application.yml
 │       │   └── db/migration/     # Flyway V1–V7
-│       └── test/                 # 31 个测试类，含 3 个 @SpringBootTest 集成测试
+│       └── test/                 # 41 个测试类，含 4 个 @SpringBootTest 集成测试
 ├── frontend/                     # Vue 3 + Vite
 │   ├── src/api/                  # 与后端一一对应的请求封装
 │   ├── src/views/                # 笔记、图谱、检索、AI、资料、设置、关于
@@ -247,7 +247,7 @@ npm run dev
 
 ### 集成测试的数据库
 
-3 个 `@SpringBootTest` 集成测试连接 `localhost:3306/campus_notes_test`，不会清空开发库。本机第一次跑测试前要准备测试库：
+4 个 `@SpringBootTest` 集成测试连接 `localhost:3306/campus_notes_test`，不会清空开发库。本机第一次跑测试前要准备测试库：
 
 ```sql
 CREATE DATABASE IF NOT EXISTS campus_notes_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;

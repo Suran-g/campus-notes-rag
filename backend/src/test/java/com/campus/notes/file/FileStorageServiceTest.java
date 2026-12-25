@@ -7,12 +7,16 @@
  * 3. 覆盖边界校验：非法扩展名、空文件、超过 maxSizeBytes、用户文件数达到 maxFileCount、累计字节超过 maxTotalBytes 均抛 PARAM_INVALID 且不插入元数据。
  * 4. 覆盖安全处理：原始文件名只取 basename 防止路径穿越，下载/删除时校验目标路径仍在用户目录内，并借助 createSymlinkOrAbort 在支持软链接的平台上断言软链接越权被拒绝（不支持时用 Assumptions 跳过）。
  * 5. 覆盖一致性降级：数据库 insert 抛 DuplicateKeyException 或流拷贝中途失败时，已落盘的物理文件被清理，不残留脏数据。
+ * 6. 覆盖配额串行化：upload 在读取配额前先对 user 行加锁（lockUser），用户不存在时按 RESOURCE_NOT_FOUND 拒绝且不落盘。
  */
 package com.campus.notes.file;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -37,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
@@ -80,6 +85,41 @@ class FileStorageServiceTest {
         properties = new FileStorageProperties();
         properties.setUploadDir(tempDir);
         fileStorageService = new FileStorageService(fileAssetMapper, properties);
+        // 默认视为用户存在；个别用例按需覆盖为 null。lenient 避免未走到配额校验的用例报未使用打桩
+        lenient().when(fileAssetMapper.lockUser(anyLong())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void uploadLocksUserBeforeReadingQuota() {
+        when(fileAssetMapper.selectList(any())).thenReturn(List.of(asset("existing.txt")));
+        when(fileAssetMapper.insert(any(FileAsset.class))).thenAnswer(invocation -> {
+            FileAsset asset = invocation.getArgument(0);
+            asset.setFileId(12L);
+            return 1;
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.md", "text/markdown", "hello".getBytes(StandardCharsets.UTF_8));
+
+        fileStorageService.upload(9L, file);
+
+        InOrder order = inOrder(fileAssetMapper);
+        order.verify(fileAssetMapper).lockUser(9L);
+        order.verify(fileAssetMapper).selectList(any());
+        order.verify(fileAssetMapper).insert(any(FileAsset.class));
+    }
+
+    @Test
+    void uploadRejectsUnknownUserBeforeQuotaCheck() {
+        when(fileAssetMapper.lockUser(9L)).thenReturn(null);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.md", "text/markdown", "hello".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+
+        verify(fileAssetMapper, never()).selectList(any());
+        verify(fileAssetMapper, never()).insert(any(FileAsset.class));
     }
 
     @Test

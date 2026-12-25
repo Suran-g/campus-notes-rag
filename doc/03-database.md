@@ -218,6 +218,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 - `uk_file_asset_stored_name(stored_name)`：磁盘文件名唯一。
 - `idx_file_asset_user_created(user_id, created_at)`：历史索引，保留兼容。
 - `idx_file_asset_user_sort(user_id, sort_order, file_id)`：列表按用户自定义顺序读取（V6）。
+- 并发控制：`reorder` 对该用户的 `file_asset` 行加 `FOR UPDATE`；`upload` 在事务内先锁对应 `user` 行（`FileAssetMapper.lockUser`）再做配额计数，因为用户还没有文件时没有 `file_asset` 行可锁。
 - 外键指向 `user`。
 
 文件本体在磁盘 `uploads/<userId>/<stored_name>`，表里只有元数据；删除时先在事务内删记录，提交后再物理删除文件（失败只告警、重试幂等）。

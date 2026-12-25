@@ -3,7 +3,7 @@
  * 所属层次：业务层（Service）
  * 代码逻辑：
  * 1. list 按 userId 过滤并按 sortOrder 升序（同值按 fileId 倒序）查询，转成 FileResponse 列表返回，保证用户只能看到自己的文件；reorder 校验 ID 集合完整且都属于当前用户后持久化新顺序。
- * 2. upload 依次校验空文件、单文件大小、扩展名白名单（大小写归一），再用 UUID 生成 storedName；随后 enforceUserQuota 校验文件数与总容量，Files.copy 不带 REPLACE_EXISTING 以“仅新建”方式落盘防止跟随符号链接，落盘或 insert 失败时 cleanupFailedUpload 清理残留文件。
+ * 2. upload 在事务内执行：依次校验空文件、单文件大小、扩展名白名单（大小写归一），再用 UUID 生成 storedName；随后 enforceUserQuota 先对 user 行加 FOR UPDATE 再校验文件数与总容量，使同一用户的并发上传在此串行化，Files.copy 不带 REPLACE_EXISTING 以“仅新建”方式落盘防止跟随符号链接，落盘或 insert 失败时 cleanupFailedUpload 清理残留文件。
  * 3. download/delete 均先经 requireOwnedFile 以 fileId+userId 双条件查询，不存在即抛 RESOURCE_NOT_FOUND，实现越权访问与用户隔离；删除时在事务内先删元数据，提交成功后再物理删除磁盘文件，物理删除失败只记录告警（重试幂等），避免数据库失败导致文件已丢失。
  * 4. 所有路径都经 storageRoot/userDirectory/storedPath/realTarget 做 toAbsolutePath+normalize+startsWith 校验并拒绝符号链接，防止目录穿越逃逸上传根目录。
  * 5. 磁盘 IOException 统一包装为 BusinessException(INTERNAL_ERROR) 抛出，并在清理失败时用 addSuppressed 保留原始异常链，避免静默降级。
@@ -122,6 +122,7 @@ public class FileStorageService {
         return List.copyOf(ordered);
     }
 
+    @Transactional
     public FileResponse upload(Long userId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "文件不能为空");
@@ -237,6 +238,10 @@ public class FileStorageService {
     }
 
     private List<FileAsset> enforceUserQuota(Long userId, long newSizeBytes) {
+        // 配额校验是"先计数再插入"，必须先锁住用户行，否则并发上传会同时读到旧计数并全部通过。
+        if (fileAssetMapper.lockUser(userId) == null) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
         List<FileAsset> assets = fileAssetMapper.selectList(
                 Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, userId));
         if (assets == null) {
