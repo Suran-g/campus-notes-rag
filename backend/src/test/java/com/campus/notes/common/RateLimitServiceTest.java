@@ -9,6 +9,8 @@
  * 4. 字符串键用例验证登录按用户名、验证码按 IP 分别计数互不干扰；注册用例验证 10 次/小时窗口到期后恢复；
  *    Long 重载用例验证与等值字符串键共用计数，既有 AI/RAG 调用语义不变。
  * 5. 容量/清理用例验证 maxEntries 限制、过期窗口惰性清理且区分各 Action 窗口长度；isLimited 用例验证查询不推进计数、过期后复位。
+ * 6. 分区用例验证存储按 Action 隔离：验证码表被随机 key 刷满不会淘汰注册窗口；登录表满后新 key 被 fail-closed
+ *    拒绝而已有窗口照常工作；各 Action 合计条目数有界。
  * 6. 内部静态类 MutableClock 继承 Clock，仅实现 getZone / withZone / instant，通过 advance 方法手动前移时间，避免测试中 sleep。
  */
 package com.campus.notes.common;
@@ -137,6 +139,78 @@ class RateLimitServiceTest {
         clock.advance(Duration.ofMinutes(2));
         assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
         assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+    }
+
+    @Test
+    void fullCaptchaStoreDoesNotEvictRegisterWindows() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 100);
+
+        assertThat(limiter.tryAcquire("register:198.51.100.8", Action.REGISTER)).isTrue();
+        for (int i = 0; i < 500; i++) {
+            assertThat(limiter.tryAcquire("captcha:10.0." + i / 250 + "." + i, Action.CAPTCHA)).isTrue();
+        }
+        assertThat(limiter.trackedKeyCount(Action.CAPTCHA)).isEqualTo(100);
+
+        // 注册窗口未被验证码洪泛挤掉：10 次后仍应拒绝
+        for (int i = 0; i < 9; i++) {
+            assertThat(limiter.tryAcquire("register:198.51.100.8", Action.REGISTER)).isTrue();
+        }
+        assertThat(limiter.tryAcquire("register:198.51.100.8", Action.REGISTER)).isFalse();
+    }
+
+    @Test
+    void fullLoginStoreRejectsNewKeysWithoutEvictingExistingWindows() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 3);
+
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.1", Action.LOGIN)).isTrue();
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.2", Action.LOGIN)).isTrue();
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.3", Action.LOGIN)).isTrue();
+        assertThat(limiter.trackedKeyCount(Action.LOGIN)).isEqualTo(3);
+
+        // 表满：新 key 不被记录，直接按超限处理（fail-closed）
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.4", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:ip:10.0.0.4", Action.LOGIN)).isTrue();
+        assertThat(limiter.trackedKeyCount(Action.LOGIN)).isEqualTo(3);
+
+        // 已有窗口照常工作：最久未访问的 10.0.0.1 没有被淘汰，其余额度仍可用
+        for (int i = 0; i < 9; i++) {
+            assertThat(limiter.tryAcquire("login:ip:10.0.0.1", Action.LOGIN)).isTrue();
+        }
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.1", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:ip:10.0.0.1", Action.LOGIN)).isTrue();
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.2", Action.LOGIN)).isTrue();
+    }
+
+    @Test
+    void lruActionsStillEvictWhenTheirStoreIsFull() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 2);
+
+        assertThat(limiter.tryAcquire("captcha:10.0.0.1", Action.CAPTCHA)).isTrue();
+        assertThat(limiter.tryAcquire("captcha:10.0.0.2", Action.CAPTCHA)).isTrue();
+        assertThat(limiter.tryAcquire("captcha:10.0.0.3", Action.CAPTCHA)).isTrue();
+
+        // 最久未访问的 10.0.0.1 被淘汰，而不是拒绝新 key
+        assertThat(limiter.isLimited("captcha:10.0.0.3", Action.CAPTCHA)).isFalse();
+        assertThat(limiter.isLimited("captcha:10.0.0.1", Action.CAPTCHA)).isFalse();
+        assertThat(limiter.trackedKeyCount(Action.CAPTCHA)).isEqualTo(2);
+    }
+
+    @Test
+    void totalEntriesStayBoundedAcrossActions() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 50);
+
+        for (int i = 0; i < 200; i++) {
+            String key = "key:" + i;
+            limiter.tryAcquire(key, Action.CAPTCHA);
+            limiter.tryAcquire(key, Action.AI_CHAT);
+            limiter.tryAcquire(key, Action.RAG_SEARCH);
+            limiter.tryAcquire(key, Action.RAG_REINDEX);
+            limiter.tryAcquire(key, Action.LOGIN);
+            limiter.tryAcquire(key, Action.REGISTER);
+        }
+
+        // 每个分区最多 maxEntries 条，合计最多 Action 数 × maxEntries
+        assertThat(limiter.trackedKeyCount()).isEqualTo(Action.values().length * 50);
     }
 
     private static final class MutableClock extends Clock {

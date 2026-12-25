@@ -5,20 +5,26 @@
  * 代码逻辑：
  * 1. 内部枚举 Action 定义各操作阈值与窗口：AI_CHAT 每分钟 10 次、RAG_SEARCH 每分钟 30 次、
  *    RAG_REINDEX 每 5 分钟 1 次、LOGIN 每分钟 10 次、REGISTER 每小时 10 次、CAPTCHA 每分钟 30 次。
- * 2. tryAcquire 以「key:action.name()」为计数键：String 重载支持任意维度（用户名/IP），
+ * 2. tryAcquire 以 key 在对应 Action 分区内计数：String 重载支持任意维度（用户名/IP），
  *    Long 重载委托给 String 版本，既有 AI/RAG 按 userId 计数的调用保持不变；isLimited 只查询当前
  *    是否已达上限、不推进计数，供“先验验证码、仅失败计入凭据次数”的登录流程使用。
- * 3. 使用访问顺序的 LinkedHashMap 保存窗口，容量上限 maxEntries（默认 10000），超出时淘汰最久未
- *    访问的条目，保证随机 key 泛滥时内存仍有界；按固定间隔惰性清理已过期窗口，避免每个请求都全表扫描。
- * 4. 窗口已过期（now - startMillis 达到窗口长度）则重置计数为 1 并放行；未过期且计数已达 limit 则
+ * 3. 存储按 Action 分区（每个 Action 一张访问顺序的 LinkedHashMap，各自容量上限 maxEntries，默认 10000），
+ *    验证码等随机 key 泛滥只会挤占自己分区的内存，不会触碰登录/注册的窗口；按固定间隔惰性清理已过期窗口，
+ *    避免每个请求都全表扫描。
+ * 4. 分区满时的策略按 Action 区分：LOGIN / REGISTER 采用 fail-closed —— 新 key 不淘汰任何已有窗口，
+ *    而是直接按超限处理（tryAcquire 返回 false、isLimited 返回 true），已有窗口照常工作；其余 Action
+ *    （CAPTCHA / AI_CHAT / RAG_SEARCH / RAG_REINDEX）淘汰最久未访问的条目（LRU），保证随机 key 泛滥时
+ *    内存仍有界。
+ * 5. 窗口已过期（now - startMillis 达到窗口长度）则重置计数为 1 并放行；未过期且计数已达 limit 则
  *    拒绝；所有读写在同一把锁内完成，避免并发计数超发。
- * 5. 时钟由构造器注入（默认 Clock.systemUTC()），包级私有构造便于测试操控时间与容量；计数仅存本机内存，
+ * 6. 时钟由构造器注入（默认 Clock.systemUTC()），包级私有构造便于测试操控时间与容量；计数仅存本机内存，
  *    多实例部署不共享。
  */
 package com.campus.notes.common;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -57,7 +63,8 @@ public class RateLimitService {
     static final int DEFAULT_MAX_ENTRIES = 10_000;
     private static final long CLEANUP_INTERVAL_MILLIS = 60_000L;
 
-    private final Map<String, Window> windows = new LinkedHashMap<>(16, 0.75f, true);
+    // 每个 Action 一张表：单表容量上限 maxEntries（默认 10000），所有表合计最多 Action 数 × maxEntries 条
+    private final Map<Action, Map<String, Window>> windowsByAction = new EnumMap<>(Action.class);
     private final Clock clock;
     private final int maxEntries;
     private long nextCleanupAtMillis = Long.MIN_VALUE;
@@ -79,6 +86,14 @@ public class RateLimitService {
             throw new IllegalArgumentException("maxEntries must be at least 1");
         }
         this.maxEntries = maxEntries;
+        for (Action action : Action.values()) {
+            windowsByAction.put(action, new LinkedHashMap<>(16, 0.75f, true));
+        }
+    }
+
+    // LOGIN / REGISTER 的表满后不允许淘汰已有窗口：被淘汰的窗口会让封禁/配额重置（fail-open）
+    private static boolean evictsWhenFull(Action action) {
+        return action != Action.LOGIN && action != Action.REGISTER;
     }
 
     /**
@@ -89,16 +104,20 @@ public class RateLimitService {
     public synchronized boolean tryAcquire(String key, Action action) {
         long now = clock.millis();
         purgeExpiredIfNeeded(now);
-        String counterKey = key + ":" + action.name();
-        Window window = windows.get(counterKey);
+        Map<String, Window> windows = windowsByAction.get(action);
+        Window window = windows.get(key);
         if (window == null || now - window.startMillis() >= window.windowMillis()) {
-            putBounded(counterKey, new Window(now, action.windowMillis(), 1));
+            // 新窗口且表已满：fail-closed 的 Action 直接拒绝，不挤掉任何已有窗口
+            if (!evictsWhenFull(action) && window == null && windows.size() >= maxEntries) {
+                return false;
+            }
+            putBounded(action, windows, key, new Window(now, action.windowMillis(), 1));
             return true;
         }
         if (window.count() >= action.limit()) {
             return false;
         }
-        putBounded(counterKey, new Window(window.startMillis(), window.windowMillis(), window.count() + 1));
+        putBounded(action, windows, key, new Window(window.startMillis(), window.windowMillis(), window.count() + 1));
         return true;
     }
 
@@ -108,9 +127,13 @@ public class RateLimitService {
     public synchronized boolean isLimited(String key, Action action) {
         long now = clock.millis();
         purgeExpiredIfNeeded(now);
-        Window window = windows.get(key + ":" + action.name());
-        return window != null
-                && now - window.startMillis() < window.windowMillis()
+        Map<String, Window> windows = windowsByAction.get(action);
+        Window window = windows.get(key);
+        if (window == null) {
+            // 表已满时新 key 会被 tryAcquire 拒绝，这里保持一致，避免调用方“未被限流”的误判
+            return !evictsWhenFull(action) && windows.size() >= maxEntries;
+        }
+        return now - window.startMillis() < window.windowMillis()
                 && window.count() >= action.limit();
     }
 
@@ -125,21 +148,33 @@ public class RateLimitService {
      * Number of counters currently held in memory; exposed package-private for tests.
      */
     synchronized int trackedKeyCount() {
-        return windows.size();
+        int total = 0;
+        for (Map<String, Window> windows : windowsByAction.values()) {
+            total += windows.size();
+        }
+        return total;
+    }
+
+    // 仅测试使用：某个 Action 分区当前持有的窗口数
+    synchronized int trackedKeyCount(Action action) {
+        return windowsByAction.get(action).size();
     }
 
     private void purgeExpiredIfNeeded(long now) {
         if (now < nextCleanupAtMillis) {
             return;
         }
-        windows.entrySet().removeIf(entry ->
-                now - entry.getValue().startMillis() >= entry.getValue().windowMillis());
+        for (Map<String, Window> windows : windowsByAction.values()) {
+            windows.entrySet().removeIf(entry ->
+                    now - entry.getValue().startMillis() >= entry.getValue().windowMillis());
+        }
         nextCleanupAtMillis = now + CLEANUP_INTERVAL_MILLIS;
     }
 
-    private void putBounded(String key, Window window) {
+    private void putBounded(Action action, Map<String, Window> windows, String key, Window window) {
         windows.put(key, window);
-        while (windows.size() > maxEntries) {
+        // 访问顺序的 LinkedHashMap 迭代顺序即 LRU 顺序，首个元素最久未使用
+        while (evictsWhenFull(action) && windows.size() > maxEntries) {
             Iterator<String> iterator = windows.keySet().iterator();
             if (!iterator.hasNext()) {
                 break;
