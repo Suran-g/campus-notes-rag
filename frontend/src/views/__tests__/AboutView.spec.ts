@@ -37,7 +37,7 @@ describe('AboutView', () => {
     expect(wrapper.find('h1').text()).toBe('关于校园笔记')
     expect(wrapper.text()).toContain('版本 v0.0.1')
     expect(cardByHeading(wrapper, '项目简介').text()).toContain(
-      '基于 RAG 与双链笔记的校园个人知识管理系统',
+      '基于 RAG 与双向链接笔记的校园个人知识管理系统',
     )
   })
 

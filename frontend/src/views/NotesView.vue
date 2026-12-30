@@ -307,7 +307,7 @@ watch(editorDirty, (dirty) => {
   workspace.dirty = dirty
 })
 
-/* ── 右侧栏：目录 / 双链 / 索引状态 ── */
+/* ── 右侧栏：目录 / 链接 / 索引状态 ── */
 
 const toc = computed(() => {
   const markdown = notes.selectedNote?.contentMd ?? ''
@@ -450,7 +450,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section v-if="notes.selectedNote">
-          <h4>双链</h4>
+          <h4>链接</h4>
           <div class="side-links">
             <span class="side-link-label">出链</span>
             <button

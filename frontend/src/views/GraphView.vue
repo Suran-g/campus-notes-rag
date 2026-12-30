@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
             </el-empty>
           </div>
           <div v-else-if="!loading && nodeCount === 0" class="graph-state">
-            <el-empty description="暂无笔记，创建笔记并用 [[标题]] 建立双链后即可看到知识图谱" />
+            <el-empty description="暂无笔记，创建笔记并用 [[标题]] 建立链接后即可看到知识图谱" />
           </div>
         </main>
       </section>

@@ -217,7 +217,7 @@ const backendDependencies: Dependency[] = [
             <h2>项目简介</h2>
           </template>
           <p>
-            基于 RAG 与双链笔记的校园个人知识管理系统。当前已实现用户认证、Markdown 笔记、
+            基于 RAG 与双向链接笔记的校园个人知识管理系统。当前已实现用户认证、Markdown 笔记、
             文件夹与标签、Obsidian 式文件树、双向链接、知识图谱、RAG 语义检索、AI 问答、
             课程资料管理等模块。
           </p>
