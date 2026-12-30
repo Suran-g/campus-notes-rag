@@ -300,13 +300,13 @@ function handleClearFilters() {
 }
 
 .all-notes-row:hover {
-  background: var(--cn-surface-2);
+  background: var(--cn-row-hover);
 }
 
 .all-notes-row.is-active {
   font-weight: 600;
   color: var(--cn-ink);
-  background: var(--cn-blue-soft);
+  background: var(--cn-row-selected);
 }
 
 .note-count {
@@ -328,13 +328,13 @@ function handleClearFilters() {
 }
 
 .note-tree :deep(.el-tree-node__content:hover) {
-  background: var(--cn-surface-2);
+  background: var(--cn-row-hover);
 }
 
 /* 选中行：整行圆角浅底（含左侧缩进区域），文字保持深色 */
 .note-tree :deep(.el-tree-node__content:has(.tree-node.is-note-selected)),
 .note-tree :deep(.el-tree-node__content:has(.tree-node.is-note-selected):hover) {
-  background: var(--cn-blue-soft);
+  background: var(--cn-row-selected);
 }
 
 .tree-node {
@@ -367,7 +367,7 @@ function handleClearFilters() {
 .tree-node.is-note-selected {
   font-weight: 500;
   color: var(--cn-ink);
-  background: var(--cn-blue-soft);
+  background: var(--cn-row-selected);
 }
 
 .tree-empty {

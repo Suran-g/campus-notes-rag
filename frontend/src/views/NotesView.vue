@@ -515,6 +515,7 @@ onBeforeUnmount(() => {
 .side-panel {
   gap: 18px;
   padding: 16px;
+  overflow-y: auto;
   font-size: 12px;
   color: var(--cn-ink-2);
 }
@@ -601,7 +602,7 @@ onBeforeUnmount(() => {
 .track {
   height: 7px;
   overflow: hidden;
-  background: var(--cn-surface-3);
+  background: var(--cn-track);
   border-radius: var(--cn-r-pill);
 }
 
