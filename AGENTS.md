@@ -136,3 +136,7 @@ cd frontend && npm run test:unit && npm run build
 ### Issue tracker
 
 使用 GitHub Issues 管理 Issue，详细命令和操作约定见 `doc/agents/issue-tracker.md`。
+
+### Domain docs
+
+单上下文布局：根目录 `GLOSSARY.md` + `doc/adr/`。消费规则见 `doc/agents/domain.md`。
