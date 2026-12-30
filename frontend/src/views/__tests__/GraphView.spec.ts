@@ -39,6 +39,9 @@ function createChart() {
     click(params: unknown) {
       handlers.get('click')?.(params)
     },
+    over(params: unknown) {
+      handlers.get('mouseover')?.(params)
+    },
   }
 }
 
@@ -59,6 +62,11 @@ function findButton(wrapper: ReturnType<typeof mountView>, label: string) {
   const button = wrapper.findAll('button').find((item) => item.text().includes(label))
   if (!button) throw new Error(`button ${label} not found`)
   return button
+}
+
+/** Rendered text without the template's indentation, so label/value pairs can be matched. */
+function compactText(wrapper: ReturnType<typeof mountView>) {
+  return wrapper.text().replace(/\s+/g, '')
 }
 
 describe('GraphView', () => {
@@ -146,5 +154,51 @@ describe('GraphView', () => {
     await flushPromises()
 
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('derives the side panel figures from the payload', async () => {
+    getGraph.mockResolvedValue({
+      nodes: [
+        { noteId: 'n1', title: '极限', folderId: null },
+        { noteId: 'n2', title: '积分', folderId: null },
+        { noteId: 'n3', title: '孤立', folderId: null },
+      ],
+      edges: [{ sourceNoteId: 'n1', targetNoteId: 'n2' }],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = compactText(wrapper)
+    expect(text).toContain('节点3')
+    expect(text).toContain('双链1')
+    expect(text).toContain('孤立节点1')
+    expect(text).toContain('最大连通2')
+    expect(text).toContain('已建立双链67%')
+  })
+
+  it('describes the hovered node without leaving the page', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(compactText(wrapper)).toContain('把鼠标移到节点上')
+
+    chart.over({ dataType: 'node', data: { id: 'n1', name: '极限' } })
+    await flushPromises()
+
+    const text = compactText(wrapper)
+    expect(text).toContain('极限')
+    expect(text).toContain('出链1·反链0')
+    expect(text).toContain('积分')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('keeps the node detail empty when a link is hovered', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    chart.over({ dataType: 'edge', data: { source: 'n1', target: 'n2' } })
+    await flushPromises()
+
+    expect(compactText(wrapper)).toContain('把鼠标移到节点上')
   })
 })

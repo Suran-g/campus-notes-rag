@@ -43,6 +43,115 @@ export function buildGraphLinks(edges: GraphEdge[]): GraphLinkOption[] {
   })
 }
 
+export interface GraphStats {
+  /** Every note the API returned, linked or not. */
+  nodeCount: number
+  /** Directed reference rows returned by the API. */
+  edgeCount: number
+  /** Notes that neither reference nor are referenced by another note. */
+  isolatedCount: number
+  /** Size of the biggest group of notes connected through any reference. */
+  largestComponentSize: number
+  /** Notes taking part in at least one reference. */
+  linkedNodeCount: number
+}
+
+function parentOf(parent: Map<string, string>, id: string): string {
+  return parent.get(id) ?? id
+}
+
+function findRoot(parent: Map<string, string>, id: string): string {
+  let root = id
+  while (parentOf(parent, root) !== root) {
+    root = parentOf(parent, root)
+  }
+  // Path compression keeps repeated lookups cheap on larger graphs.
+  let current = id
+  while (current !== root) {
+    const next = parentOf(parent, current)
+    parent.set(current, root)
+    current = next
+  }
+  return root
+}
+
+/**
+ * Derive the side-panel figures from the graph payload. Nothing here is
+ * estimated: the API returns every undeleted note as a node and every link
+ * between those notes as an edge, so isolated notes and connected groups can
+ * be counted locally. Edges pointing at unknown notes are ignored for the
+ * structural figures but still counted in `edgeCount`, which mirrors the
+ * header subtitle.
+ */
+export function computeGraphStats(data: GraphData): GraphStats {
+  const nodeIds = data.nodes.map((node) => node.noteId)
+  const known = new Set(nodeIds)
+  const parent = new Map<string, string>(nodeIds.map((id): [string, string] => [id, id]))
+  const linked = new Set<string>()
+
+  for (const edge of data.edges) {
+    if (!known.has(edge.sourceNoteId) || !known.has(edge.targetNoteId)) continue
+    linked.add(edge.sourceNoteId)
+    linked.add(edge.targetNoteId)
+    const sourceRoot = findRoot(parent, edge.sourceNoteId)
+    const targetRoot = findRoot(parent, edge.targetNoteId)
+    if (sourceRoot !== targetRoot) parent.set(sourceRoot, targetRoot)
+  }
+
+  const sizes = new Map<string, number>()
+  for (const id of nodeIds) {
+    const root = findRoot(parent, id)
+    sizes.set(root, (sizes.get(root) ?? 0) + 1)
+  }
+
+  let largestComponentSize = 0
+  for (const size of sizes.values()) {
+    if (size > largestComponentSize) largestComponentSize = size
+  }
+
+  return {
+    nodeCount: nodeIds.length,
+    edgeCount: data.edges.length,
+    isolatedCount: nodeIds.length - linked.size,
+    largestComponentSize,
+    linkedNodeCount: linked.size,
+  }
+}
+
+export interface GraphNodeLinks {
+  title: string
+  /** Titles of the notes this note references. */
+  outgoing: string[]
+  /** Titles of the notes that reference this note. */
+  incoming: string[]
+}
+
+/**
+ * Collect the reference titles around one node for the detail card. Returns
+ * `null` when the note is not part of the current payload, so a stale
+ * selection cannot render an empty card.
+ */
+export function describeGraphNode(data: GraphData, noteId: string): GraphNodeLinks | null {
+  const node = data.nodes.find((item) => item.noteId === noteId)
+  if (!node) return null
+
+  const titleById = new Map(data.nodes.map((item) => [item.noteId, item.title]))
+  const outgoing: string[] = []
+  const incoming: string[] = []
+  for (const edge of data.edges) {
+    if (edge.sourceNoteId === noteId) {
+      const title = titleById.get(edge.targetNoteId)
+      if (title !== undefined) outgoing.push(title)
+    }
+    if (edge.targetNoteId === noteId) {
+      const title = titleById.get(edge.sourceNoteId)
+      if (title !== undefined) incoming.push(title)
+    }
+  }
+
+  return { title: node.title, outgoing, incoming }
+}
+
 /** Escape user-controlled note titles before putting them into HTML tooltips. */
 export function escapeHtml(value: string): string {
   return value
