@@ -158,7 +158,7 @@ describe('SearchView', () => {
     expect(wrapper.text()).not.toContain('过期结果')
   })
 
-  it('remembers recent searches and refills the box without searching again', async () => {
+  it('remembers recent searches and searches again when one is clicked', async () => {
     const wrapper = mountView()
     await flushPromises()
 
@@ -167,8 +167,8 @@ describe('SearchView', () => {
     await flushPromises()
     wrapper.unmount()
 
-    // A fresh visit still shows the history, and clicking an entry only fills
-    // the input: no request is issued on the user's behalf.
+    // A fresh visit still shows the history, and clicking an entry puts it back
+    // into the box and runs the same search the button would.
     const next = mountView()
     await flushPromises()
 
@@ -177,9 +177,16 @@ describe('SearchView', () => {
 
     await next.find('.query-input input').setValue('')
     await recent[0]!.trigger('click')
+    await flushPromises()
 
     expect((next.find('.query-input input').element as HTMLInputElement).value).toBe('极限的定义')
-    expect(searchNotes).toHaveBeenCalledTimes(1)
+    expect(searchNotes).toHaveBeenCalledTimes(2)
+    expect(searchNotes).toHaveBeenLastCalledWith('极限的定义', 5)
+    expect(resultTitles(next)).toEqual(['极限', '积分'])
+    // Re-running a remembered query must not store a second copy of it.
+    expect(
+      next.findAll('button').filter((item) => item.text().includes('极限的定义')),
+    ).toHaveLength(1)
   })
 
   it('hides results below the relevance threshold without searching again', async () => {

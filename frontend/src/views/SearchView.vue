@@ -64,10 +64,13 @@ function rememberSearch(keyword: string) {
   writeRecentSearches(next)
 }
 
-// Refilling only rewrites the box: no extra request is issued, so the API
-// traffic stays exactly what a manual search produces.
+// Refill and search in one step: the entry goes back into the box and the very
+// same path as the search button runs, so keyword validation, history and the
+// stale-response guard all behave identically. rememberSearch() de-duplicates,
+// so re-running a remembered query never stores a second copy of it.
 function applyRecentSearch(keyword: string) {
   query.value = keyword
+  void runSearch()
 }
 
 /* ── 相关度阈值：只在已返回的结果上按 score 过滤，默认 0 表示不过滤 ── */
