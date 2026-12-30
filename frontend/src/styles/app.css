@@ -47,6 +47,30 @@ body {
   border-color: var(--el-color-danger-light-5);
 }
 
+/*
+ * Auto-hiding scrollbars.
+ *
+ * Native scrollbars stay visible on Linux and Windows, which is noisy on every
+ * scroll container of the app. A universal selector covers all of them in one
+ * place, including containers added later and the ones Element Plus renders.
+ *
+ * `scrollbar-width: thin` fixes the gutter size and `scrollbar-color` only
+ * changes the paint, so revealing or hiding a scrollbar never changes the
+ * content width. `installAutoHideScrollbars()` adds `is-scrolling` to the
+ * scrolling element and removes it 800ms after the last scroll event.
+ *
+ * Engines without `scrollbar-color` (Chrome < 121, Safari) ignore both
+ * declarations and keep their native, always-visible scrollbars.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.is-scrolling {
+  scrollbar-color: var(--cn-ink-3) transparent;
+}
+
 @media (max-width: 640px) {
   .page-shell {
     padding: 12px 14px 24px;

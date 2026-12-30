@@ -10,6 +10,7 @@ import '@/styles/app.css'
 import App from './App.vue'
 import router from './router'
 import { setUnauthorizedHandler } from '@/api/http'
+import { installAutoHideScrollbars } from '@/utils/autoHideScrollbars'
 import { useAuthStore } from '@/stores/auth'
 
 const app = createApp(App)
@@ -25,5 +26,9 @@ setUnauthorizedHandler(() => {
     router.push({ name: 'login' })
   }
 })
+
+// Scrollbars are painted transparent by `styles/app.css`; this reveals them
+// only while a container is scrolling.
+installAutoHideScrollbars()
 
 app.mount('#app')
