@@ -1,6 +1,9 @@
 /* Shared page shell and state styles used by routed views. */
 
 body {
+  /* The app shell is sized to the viewport, so the browser's default body
+     margin would push it 8px down/right and make the page scrollable. */
+  margin: 0;
   font-family: var(--cn-sans);
   color: var(--cn-ink);
   background: var(--cn-canvas);
