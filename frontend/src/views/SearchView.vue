@@ -18,14 +18,75 @@ const loading = ref(false)
 const hasSearched = ref(false)
 const errorMessage = ref<string | null>(null)
 const results = ref<RagSearchResult[]>([])
+// The keyword the current results belong to; highlighting follows the results
+// instead of the input, so editing the box does not rewrite what is on screen.
+const resultKeyword = ref('')
+const minScore = ref(0)
 
 // Ignore responses from superseded searches so slower requests cannot
 // overwrite the results of the latest query.
 let latestRequest = 0
 
+/* ── 最近搜索：纯客户端，localStorage 记住最近几次查询 ── */
+
+const RECENT_KEY = 'campus_notes_recent_searches'
+const RECENT_LIMIT = 8
+
+function readRecentSearches(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .slice(0, RECENT_LIMIT)
+  } catch {
+    // Storage unavailable or the payload is damaged: behave like an empty history.
+    return []
+  }
+}
+
+function writeRecentSearches(list: string[]) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list))
+  } catch {
+    // Failing to remember the history must never break searching.
+  }
+}
+
+const recentSearches = ref<string[]>(readRecentSearches())
+
+function rememberSearch(keyword: string) {
+  const next = [keyword, ...recentSearches.value.filter((item) => item !== keyword)].slice(
+    0,
+    RECENT_LIMIT,
+  )
+  recentSearches.value = next
+  writeRecentSearches(next)
+}
+
+// Refilling only rewrites the box: no extra request is issued, so the API
+// traffic stays exactly what a manual search produces.
+function applyRecentSearch(keyword: string) {
+  query.value = keyword
+}
+
+/* ── 相关度阈值：只在已返回的结果上按 score 过滤，默认 0 表示不过滤 ── */
+
+const visibleResults = computed(() => {
+  const threshold = minScore.value
+  if (threshold <= 0) return results.value
+  // Scores that cannot be compared (formatScore renders them as "-") stay
+  // visible so the default behaviour is never narrowed by the slider.
+  return results.value.filter((item) => !Number.isFinite(item.score) || item.score >= threshold)
+})
+
+const hiddenCount = computed(() => results.value.length - visibleResults.value.length)
+
+const thresholdFill = computed(() => `--threshold-fill: ${minScore.value * 100}%`)
+
 const resultCountText = computed(() =>
   hasSearched.value && !loading.value && !errorMessage.value
-    ? `共 ${results.value.length} 条结果`
+    ? `共 ${visibleResults.value.length} 条结果`
     : '',
 )
 
@@ -36,17 +97,20 @@ async function runSearch() {
     return
   }
   const requestId = ++latestRequest
+  rememberSearch(keyword)
   loading.value = true
   errorMessage.value = null
   try {
     const response = await searchNotes(keyword, topK.value)
     if (requestId !== latestRequest) return
     results.value = response.results
+    resultKeyword.value = keyword
     hasSearched.value = true
   } catch (error) {
     if (requestId !== latestRequest) return
     const message = toErrorMessage(error, '语义搜索失败，请稍后重试')
     results.value = []
+    resultKeyword.value = ''
     hasSearched.value = true
     errorMessage.value = message
   } finally {
@@ -67,21 +131,63 @@ function openResult(noteId: string) {
 function handleOpenSettings() {
   router.push({ name: 'settings' })
 }
+
+/* ── 结果卡片：相关度档位与摘要关键词高亮 ── */
+
+type ScoreTier = 'high' | 'mid' | 'low'
+
+function scoreTier(score: number): ScoreTier {
+  if (!Number.isFinite(score)) return 'low'
+  if (score >= 0.8) return 'high'
+  if (score >= 0.6) return 'mid'
+  return 'low'
+}
+
+interface SnippetSegment {
+  text: string
+  hit: boolean
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const highlightTerms = computed(() => {
+  const terms = resultKeyword.value.trim().split(/\s+/).filter(Boolean)
+  return [...new Set(terms)].sort((a, b) => b.length - a.length)
+})
+
+// Segments instead of v-html: the snippet is rendered as text nodes plus
+// <mark>, so note content can never be interpreted as markup.
+function snippetSegments(content: string): SnippetSegment[] {
+  const terms = highlightTerms.value
+  if (!content || terms.length === 0) return [{ text: content, hit: false }]
+  const pattern = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi')
+  return content
+    .split(pattern)
+    .filter((text) => text.length > 0)
+    .map((text) => ({
+      text,
+      hit: terms.some((term) => term.toLowerCase() === text.toLowerCase()),
+    }))
+}
 </script>
 
 <template>
-  <AppLayout>
-    <div class="page-shell">
-      <PageHeader title="语义搜索" :subtitle="resultCountText">
-        <template #actions>
-          <el-button link type="primary" :icon="Setting" @click="handleOpenSettings"
-            >设置</el-button
-          >
-        </template>
-      </PageHeader>
+  <AppLayout fluid>
+    <div class="search-workspace">
+      <section class="search-main">
+        <div class="search-head">
+          <PageHeader title="语义搜索" :subtitle="resultCountText">
+            <template #actions>
+              <el-button link type="primary" :icon="Setting" @click="handleOpenSettings"
+                >设置</el-button
+              >
+            </template>
+          </PageHeader>
+        </div>
 
-      <main class="search-body">
-        <el-card class="search-panel" shadow="never">
+        <main class="search-body">
           <div class="search-row">
             <el-input
               v-model="query"
@@ -108,69 +214,153 @@ function handleOpenSettings() {
             </el-button>
           </div>
           <p class="search-tip">基于笔记片段的语义相似度检索，分数越高越相关。</p>
-        </el-card>
 
-        <section v-loading="loading" class="results-section">
-          <div v-if="errorMessage" class="result-state page-state is-error">
-            <el-empty :description="`搜索失败：${errorMessage}`">
-              <el-button type="primary" @click="runSearch">重试</el-button>
-            </el-empty>
-          </div>
-          <div v-else-if="!hasSearched" class="result-state page-state">
-            <el-empty description="输入问题或关键词，开始语义搜索" />
-          </div>
-          <div v-else-if="results.length === 0" class="result-state page-state">
-            <el-empty description="没有找到相关笔记片段，换个说法试试" />
-          </div>
-          <div v-else class="result-list">
-            <el-card
-              v-for="(item, index) in results"
-              :key="`${item.noteId}-${index}`"
-              class="result-card"
-              shadow="hover"
-              tabindex="0"
-              @click="openResult(item.noteId)"
-              @keydown.enter.self="openResult(item.noteId)"
+          <section v-loading="loading" class="results-section">
+            <div v-if="errorMessage" class="result-state">
+              <el-empty :description="`搜索失败：${errorMessage}`">
+                <el-button type="primary" @click="runSearch">重试</el-button>
+              </el-empty>
+            </div>
+            <div v-else-if="!hasSearched" class="result-state">
+              <el-empty description="输入问题或关键词，开始语义搜索" />
+            </div>
+            <div v-else-if="results.length === 0" class="result-state">
+              <el-empty description="没有找到相关笔记片段，换个说法试试" />
+            </div>
+            <div v-else-if="visibleResults.length === 0" class="result-state">
+              <el-empty description="没有达到当前相关度阈值的结果，调低阈值后再试" />
+            </div>
+            <div v-else class="result-list">
+              <article
+                v-for="(item, index) in visibleResults"
+                :key="`${item.noteId}-${index}`"
+                class="result-card"
+                tabindex="0"
+                @click="openResult(item.noteId)"
+                @keydown.enter.self="openResult(item.noteId)"
+              >
+                <div class="result-card-header">
+                  <span class="result-title">{{ item.title }}</span>
+                  <span class="score-tag" :class="`is-${scoreTier(item.score)}`">
+                    相关度 {{ formatScore(item.score) }}
+                  </span>
+                </div>
+                <div v-if="item.heading" class="result-heading">{{ item.heading }}</div>
+                <p class="result-snippet">
+                  <template
+                    v-for="(segment, segmentIndex) in snippetSegments(item.content)"
+                    :key="segmentIndex"
+                  >
+                    <mark v-if="segment.hit">{{ segment.text }}</mark>
+                    <template v-else>{{ segment.text }}</template>
+                  </template>
+                </p>
+                <div class="result-footer">
+                  <el-button link type="primary" @click.stop="openResult(item.noteId)">
+                    打开笔记
+                  </el-button>
+                </div>
+              </article>
+            </div>
+          </section>
+        </main>
+      </section>
+
+      <aside class="search-side">
+        <section>
+          <h4>最近搜索</h4>
+          <div v-if="recentSearches.length" class="recent-list">
+            <button
+              v-for="term in recentSearches"
+              :key="term"
+              type="button"
+              class="recent-item"
+              :title="term"
+              @click="applyRecentSearch(term)"
             >
-              <div class="result-card-header">
-                <span class="result-title">{{ item.title }}</span>
-                <el-tag class="score-tag" type="success" effect="plain">
-                  {{ formatScore(item.score) }}
-                </el-tag>
-              </div>
-              <div v-if="item.heading" class="result-heading">{{ item.heading }}</div>
-              <p class="result-snippet">{{ item.content }}</p>
-              <div class="result-footer">
-                <el-button link type="primary" @click.stop="openResult(item.noteId)">
-                  打开笔记
-                </el-button>
-              </div>
-            </el-card>
+              {{ term }}
+            </button>
           </div>
+          <p v-else class="side-empty">还没有搜索记录</p>
         </section>
-      </main>
+
+        <section>
+          <h4>相关度阈值</h4>
+          <div class="goal">
+            <div class="goal-head">
+              <span>最低相关度</span>
+              <b>{{ minScore.toFixed(2) }}</b>
+            </div>
+            <input
+              v-model.number="minScore"
+              class="threshold-range"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              aria-label="最低相关度"
+              :style="thresholdFill"
+            />
+          </div>
+          <p class="side-empty">
+            {{
+              hiddenCount > 0
+                ? `已隐藏 ${hiddenCount} 条低于阈值的结果`
+                : '只过滤当前结果，不会重新检索'
+            }}
+          </p>
+        </section>
+      </aside>
     </div>
   </AppLayout>
 </template>
 
 <style scoped>
-.search-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.search-workspace {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) clamp(200px, 22vw, 268px);
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.search-panel :deep(.el-card__body) {
-  padding: 20px;
+.search-main,
+.search-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cn-surface);
+  border-radius: var(--cn-r-lg);
+  box-shadow: var(--cn-shadow);
+}
+
+/* ── 主区：标题 + 搜索框 + 结果 ── */
+.search-head {
+  flex: 0 0 auto;
+  padding: 16px 20px 12px;
+}
+
+.search-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 20px 16px;
+  overflow: hidden;
 }
 
 .search-row {
   display: flex;
+  flex: 0 0 auto;
   gap: 8px;
 }
 
 .query-input {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -184,92 +374,253 @@ function handleOpenSettings() {
 }
 
 .search-tip {
-  margin: 10px 0 0;
+  flex: 0 0 auto;
+  margin: 0;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-3);
 }
 
 .results-section {
   position: relative;
-  min-height: 260px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .result-state {
   display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
   align-items: center;
   justify-content: center;
-  min-height: 260px;
-  background: var(--cn-surface);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
+  min-height: 0;
+  padding: 24px;
+  color: var(--cn-ink-2);
+  text-align: center;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-md);
 }
 
 .result-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .result-card {
+  flex: 0 0 auto;
+  padding: 12px 14px;
   cursor: pointer;
+  background: var(--cn-surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--cn-r-md);
   transition: border-color 0.2s ease;
 }
 
+.result-card:hover {
+  border-color: var(--cn-blue);
+}
+
 .result-card:focus-visible {
-  outline: 2px solid var(--el-color-primary);
+  outline: 2px solid var(--cn-blue);
   outline-offset: 2px;
 }
 
 .result-card-header {
   display: flex;
-  align-items: center;
   gap: 12px;
+  align-items: center;
   justify-content: space-between;
 }
 
 .result-title {
   overflow: hidden;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--el-text-color-primary);
+  color: var(--cn-ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .score-tag {
   flex: 0 0 auto;
+  padding: 2px 9px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border-radius: var(--cn-r-pill);
+}
+
+.score-tag.is-high {
+  color: color-mix(in srgb, var(--cn-green) 72%, var(--cn-ink));
+  background: color-mix(in srgb, var(--cn-green) 12%, var(--cn-surface));
+}
+
+.score-tag.is-mid {
+  color: color-mix(in srgb, var(--cn-amber) 72%, var(--cn-ink));
+  background: color-mix(in srgb, var(--cn-amber) 14%, var(--cn-surface));
+}
+
+.score-tag.is-low {
+  color: color-mix(in srgb, var(--cn-red) 72%, var(--cn-ink));
+  background: color-mix(in srgb, var(--cn-red) 10%, var(--cn-surface));
 }
 
 .result-heading {
   margin-top: 6px;
   overflow: hidden;
   font-size: 12px;
-  color: var(--el-color-primary);
+  color: var(--cn-blue);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .result-snippet {
   display: -webkit-box;
-  margin: 8px 0 0;
+  margin: 6px 0 8px;
   overflow: hidden;
   font-size: 13px;
   line-height: 1.7;
-  color: var(--el-text-color-regular);
+  color: var(--cn-ink-2);
   word-break: break-word;
   white-space: pre-wrap;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
 
+.result-snippet mark {
+  padding: 0 2px;
+  color: inherit;
+  background: color-mix(in srgb, var(--cn-amber) 22%, transparent);
+  border-radius: 4px;
+}
+
 .result-footer {
   display: flex;
   justify-content: flex-end;
-  margin-top: 4px;
+}
+
+/* ── 右侧栏：最近搜索 / 相关度阈值 ── */
+.search-side {
+  gap: 18px;
+  padding: 16px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--cn-ink-2);
+}
+
+.search-side h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cn-ink-3);
+}
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+}
+
+.recent-item {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--cn-ink-2);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.recent-item:hover {
+  color: var(--cn-blue);
+}
+
+.side-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cn-ink-3);
+}
+
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.goal-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.goal-head b {
+  color: var(--cn-ink);
+}
+
+.threshold-range {
+  width: 100%;
+  height: 7px;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+  background: linear-gradient(
+    to right,
+    var(--cn-blue) var(--threshold-fill, 0%),
+    var(--cn-track) var(--threshold-fill, 0%)
+  );
+  border-radius: var(--cn-r-pill);
+}
+
+.threshold-range::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  appearance: none;
+  background: var(--cn-surface);
+  border: 2px solid var(--cn-blue);
+  border-radius: 50%;
+}
+
+.threshold-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--cn-surface);
+  border: 2px solid var(--cn-blue);
+  border-radius: 50%;
+}
+
+/* 窄屏：与笔记页、图谱页一致直接隐藏侧栏，主区占满可用高度，内容区不出现内部滚动 */
+@media (max-width: 1180px) {
+  .search-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search-side {
+    display: none;
+  }
 }
 
 @media (max-width: 640px) {
+  .search-head {
+    padding: 12px 14px 8px;
+  }
+
+  .search-body {
+    padding: 0 14px 14px;
+  }
+
   .search-row {
     flex-wrap: wrap;
   }
@@ -279,7 +630,7 @@ function handleOpenSettings() {
   }
 
   .topk-select {
-    flex: 1;
+    flex: 1 1 auto;
   }
 }
 </style>
