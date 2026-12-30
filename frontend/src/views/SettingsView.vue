@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { InfoFilled, Refresh, Search } from '@element-plus/icons-vue'
 import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { getRagSettings, reindexNotes } from '@/api/rag'
@@ -17,6 +17,14 @@ interface IndexStat {
   label: string
   value: number
   tone: StatTone
+}
+
+interface IndexGoal {
+  key: string
+  label: string
+  text: string
+  percent: number
+  tone: 'green' | 'amber' | 'blue' | 'red'
 }
 
 const REINDEX_REFRESH_DELAY = 1500
@@ -50,6 +58,54 @@ const indexStats = computed<IndexStat[]>(() => {
     { key: 'failed', label: '失败', value: failed, tone: failed > 0 ? 'danger' : 'default' },
   ]
 })
+
+function percent(value: number, total: number): number {
+  return total > 0 ? Math.round((value / total) * 100) : 0
+}
+
+/*
+ * The side panel draws the four counters /api/rag/settings returns and nothing
+ * else: that response carries no timestamp, so no "last synced" figure is
+ * derived from thin air.
+ */
+const indexGoals = computed<IndexGoal[]>(() => {
+  const data = settings.value
+  if (!data) return []
+  return [
+    {
+      key: 'indexed',
+      label: '已索引',
+      text: `${data.indexedNotes} / ${data.totalNotes}`,
+      percent: percent(data.indexedNotes, data.totalNotes),
+      tone: 'green',
+    },
+    {
+      key: 'pending',
+      label: '待处理',
+      text: `${data.pendingNotes}`,
+      percent: percent(data.pendingNotes, data.totalNotes),
+      tone: 'amber',
+    },
+    {
+      key: 'processing',
+      label: '处理中',
+      text: `${data.processingNotes}`,
+      percent: percent(data.processingNotes, data.totalNotes),
+      tone: 'blue',
+    },
+    {
+      key: 'failed',
+      label: '失败',
+      text: `${data.failedNotes}`,
+      percent: percent(data.failedNotes, data.totalNotes),
+      tone: 'red',
+    },
+  ]
+})
+
+const progressHint = computed(() =>
+  loadError.value ? '索引状态加载失败，暂时无法显示进度' : '正在读取索引进度…',
+)
 
 async function loadSettings() {
   loading.value = true
@@ -116,58 +172,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppLayout>
-    <div class="page-shell">
-      <PageHeader title="设置">
-        <template #actions>
-          <el-button link type="primary" :icon="Search" @click="handleOpenSearch">
-            语义搜索
-          </el-button>
-        </template>
-      </PageHeader>
-
-      <main v-loading="loading" class="settings-body">
-        <el-alert
-          class="config-notice"
-          type="info"
-          :closable="false"
-          show-icon
-          title="配置分为在线可编辑（AI）与只读（RAG / 索引）两部分"
-          description="AI 配置保存后立即生效，无需重启；RAG 与索引配置由后端环境变量统一管理，本页只读展示。"
-        />
-
-        <el-card class="settings-card">
-          <template #header>
-            <div class="card-header">
-              <h2 class="card-title">RAG / 索引配置</h2>
-              <el-tag size="small" type="info" effect="plain">只读</el-tag>
-            </div>
-          </template>
-          <el-descriptions :column="2" border>
-            <el-descriptions-item label="提供方">
-              {{ settings?.provider ?? '—' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="服务地址">
-              {{ settings ? settings.baseUrl || '已配置（地址仅管理员可见）' : '—' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="模型">
-              {{ settings?.model ?? '—' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="向量维度">
-              {{ settings ? `${settings.dimension} 维` : '—' }}
-            </el-descriptions-item>
-          </el-descriptions>
-        </el-card>
-
-        <AiConfigCard />
-
-        <el-card class="settings-card">
-          <template #header>
-            <div class="card-header">
-              <h2 class="card-title">索引状态</h2>
+  <AppLayout fluid>
+    <div class="settings-workspace">
+      <section class="settings-main">
+        <div class="settings-head">
+          <PageHeader title="设置">
+            <template #actions>
+              <el-button link type="primary" :icon="Search" @click="handleOpenSearch">
+                语义搜索
+              </el-button>
               <el-button
-                link
-                type="primary"
                 :icon="Refresh"
                 :loading="refreshing"
                 :disabled="loading"
@@ -175,139 +189,393 @@ onBeforeUnmount(() => {
               >
                 刷新
               </el-button>
+              <el-button :loading="reindexing" :disabled="loading" @click="handleReindex">
+                重建全部索引
+              </el-button>
+            </template>
+          </PageHeader>
+          <p v-if="queuedCount !== null" class="queued-note">
+            已加入队列：{{ queuedCount }} 篇笔记，索引状态将稍后自动刷新。
+          </p>
+        </div>
+
+        <main v-loading="loading" class="settings-body">
+          <p class="config-notice">
+            <el-icon class="notice-icon"><InfoFilled /></el-icon>
+            <span class="notice-text">
+              <b>配置分为在线可编辑（AI）与只读（RAG / 索引）两部分</b>
+              AI 配置保存后立即生效，无需重启；RAG 与索引配置由后端环境变量统一管理，本页只读展示。
+            </span>
+          </p>
+
+          <section class="block">
+            <div class="block-head">
+              <h2 class="block-title">索引状态</h2>
+            </div>
+            <div v-if="loadError && !settings" class="settings-state">
+              <el-empty :description="`设置加载失败：${loadError}`">
+                <el-button type="primary" @click="loadSettings">重试</el-button>
+              </el-empty>
+            </div>
+            <div v-else class="index-grid">
+              <div v-for="stat in indexStats" :key="stat.key" class="index-stat">
+                <span class="index-label">{{ stat.label }}</span>
+                <span class="index-value" :class="`is-${stat.tone}`">{{ stat.value }}</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="block">
+            <div class="block-head">
+              <h2 class="block-title">RAG / 索引配置</h2>
+              <span class="tag">只读</span>
+            </div>
+            <dl class="config-list">
+              <div class="config-row">
+                <dt>提供方</dt>
+                <dd :title="settings?.provider">{{ settings?.provider ?? '—' }}</dd>
+              </div>
+              <div class="config-row">
+                <dt>服务地址</dt>
+                <dd :title="settings?.baseUrl">
+                  {{ settings ? settings.baseUrl || '已配置（地址仅管理员可见）' : '—' }}
+                </dd>
+              </div>
+              <div class="config-row">
+                <dt>模型</dt>
+                <dd :title="settings?.model">{{ settings?.model ?? '—' }}</dd>
+              </div>
+              <div class="config-row">
+                <dt>向量维度</dt>
+                <dd>{{ settings ? `${settings.dimension} 维` : '—' }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <AiConfigCard />
+        </main>
+      </section>
+
+      <aside class="settings-side">
+        <section>
+          <h4>索引进度</h4>
+          <template v-if="indexGoals.length">
+            <div v-for="goal in indexGoals" :key="goal.key" class="goal">
+              <div class="goal-head">
+                <span>{{ goal.label }}</span>
+                <b>{{ goal.text }}</b>
+              </div>
+              <div class="track">
+                <i :class="`is-${goal.tone}`" :style="{ width: `${goal.percent}%` }"></i>
+              </div>
             </div>
           </template>
+          <p v-else class="side-empty">{{ progressHint }}</p>
+        </section>
 
-          <div v-if="loadError && !settings" class="settings-state">
-            <el-empty :description="`设置加载失败：${loadError}`">
-              <el-button type="primary" @click="loadSettings">重试</el-button>
-            </el-empty>
-          </div>
-          <div v-else class="index-grid">
-            <div v-for="stat in indexStats" :key="stat.key" class="index-stat">
-              <span class="index-label">{{ stat.label }}</span>
-              <span class="index-value" :class="`is-${stat.tone}`">{{ stat.value }}</span>
-            </div>
-          </div>
-        </el-card>
-
-        <el-card class="settings-card">
-          <template #header>
-            <h2 class="card-title">索引维护</h2>
-          </template>
-          <p class="maintenance-text">
+        <section>
+          <h4>操作说明</h4>
+          <p class="side-note">
             重建会为当前账号的全部非空笔记重新切分并生成向量。索引在后台异步执行，不影响笔记编辑与其他功能。
           </p>
-          <div class="maintenance-actions">
-            <el-button
-              type="primary"
-              :icon="Refresh"
-              :loading="reindexing"
-              :disabled="loading"
-              @click="handleReindex"
-            >
-              重建全部索引
-            </el-button>
-            <span v-if="queuedCount !== null" class="queued-note">
-              已加入队列：{{ queuedCount }} 篇笔记，索引状态将稍后自动刷新。
-            </span>
-          </div>
-        </el-card>
-      </main>
+          <p class="side-note">
+            在线保存的 AI Key 使用 AES-256-GCM 加密后入库，页面不会回显完整值。
+          </p>
+        </section>
+      </aside>
     </div>
   </AppLayout>
 </template>
 
 <style scoped>
-.settings-body {
+.settings-workspace {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) clamp(200px, 22vw, 268px);
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.settings-main,
+.settings-side {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cn-surface);
+  border-radius: var(--cn-r-lg);
+  box-shadow: var(--cn-shadow);
+}
+
+/* ── 主区：标题 + 提示 + 统计卡 + RAG 配置 + AI 服务商 ── */
+.settings-head {
+  flex: 0 0 auto;
+  padding: 12px 20px 10px;
+}
+
+.queued-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--cn-ink-3);
+}
+
+.settings-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 20px 12px;
+  overflow: hidden;
 }
 
 .config-notice {
-  flex: 0 0 auto;
-}
-
-.card-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex: 0 0 auto;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--cn-ink-2);
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-md);
 }
 
-.card-title {
-  margin: 0;
-  font-size: 16px;
+.notice-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--cn-blue);
+}
+
+.notice-text b {
+  margin-right: 6px;
   font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.block {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.block-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.tag {
+  padding: 2px 9px;
+  font-size: 11.5px;
+  color: var(--cn-ink-2);
+  white-space: nowrap;
+  background: var(--cn-surface-3);
+  border-radius: var(--cn-r-pill);
 }
 
 .settings-state {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  min-height: 180px;
+  padding: 8px 0;
 }
 
 .index-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px;
 }
 
 .index-stat {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  background: var(--el-fill-color-lighter);
-  border-radius: 6px;
+  gap: 2px;
+  padding: 8px 12px;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-md);
 }
 
 .index-label {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: 11.5px;
+  color: var(--cn-ink-3);
 }
 
 .index-value {
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--el-text-color-primary);
+  color: var(--cn-ink);
 }
 
+/* 数值用 token 混出可读的深色，避免直接铺语义原色 */
 .index-value.is-success {
-  color: var(--el-color-success);
+  color: color-mix(in srgb, var(--cn-green) 72%, var(--cn-ink));
 }
 
 .index-value.is-warning {
-  color: var(--el-color-warning);
+  color: color-mix(in srgb, var(--cn-amber) 72%, var(--cn-ink));
 }
 
 .index-value.is-primary {
-  color: var(--el-color-primary);
+  color: color-mix(in srgb, var(--cn-blue) 72%, var(--cn-ink));
 }
 
 .index-value.is-danger {
-  color: var(--el-color-danger);
+  color: color-mix(in srgb, var(--cn-red) 72%, var(--cn-ink));
 }
 
-.maintenance-text {
-  margin: 0 0 16px;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--el-text-color-regular);
+.config-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  margin: 0;
 }
 
-.maintenance-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+.config-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+  padding: 7px 0;
+  font-size: 12.5px;
+  border-top: 1px solid var(--cn-line);
 }
 
-.queued-note {
+.config-row dt {
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.config-row dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--cn-mono);
+  font-size: 11.5px;
+  color: var(--cn-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 右侧栏：索引进度 / 操作说明 ── */
+.settings-side {
+  gap: 18px;
+  padding: 16px;
+  overflow-y: auto;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-2);
+}
+
+.settings-side h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cn-ink-3);
+}
+
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.goal-head {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.goal-head b {
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.track {
+  height: 7px;
+  overflow: hidden;
+  background: var(--cn-track);
+  border-radius: var(--cn-r-pill);
+}
+
+.track i {
+  display: block;
+  height: 100%;
+  background: var(--cn-blue);
+  border-radius: var(--cn-r-pill);
+}
+
+.track i.is-green {
+  background: var(--cn-green);
+}
+
+.track i.is-amber {
+  background: var(--cn-amber);
+}
+
+.track i.is-red {
+  background: var(--cn-red);
+}
+
+.side-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--cn-ink-3);
+}
+
+.side-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--cn-ink-3);
+}
+
+.side-note + .side-note {
+  margin-top: 6px;
+}
+
+/* 窄屏：与笔记页、图谱页、搜索页、问答页、资料页一致直接隐藏侧栏 */
+@media (max-width: 1180px) {
+  .settings-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-side {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-head {
+    padding: 12px 14px 8px;
+  }
+
+  .settings-body {
+    padding: 0 14px 14px;
+  }
+
+  .config-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>
