@@ -586,7 +586,7 @@ onBeforeUnmount(() => {
 
 .col-toggle:hover {
   color: var(--cn-blue);
-  border-color: #dfe4ee;
+  border-color: color-mix(in srgb, var(--cn-ink-3) 35%, var(--cn-surface));
 }
 
 .col-toggle :deep(.el-icon) {
@@ -742,17 +742,36 @@ onBeforeUnmount(() => {
     grid-template-columns: 300px minmax(0, 1fr);
   }
 
+  /* 侧栏在这里已经隐藏，收起笔记树后不能再留出它的轨道 */
+  .notes-workspace.is-no-explorer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .side-panel {
+    display: none;
+  }
+
+  /* 侧栏已隐藏，收起它的开关没有意义 */
+  .col-toggle.is-right {
     display: none;
   }
 }
 
 @media (max-width: 900px) {
-  .notes-workspace {
+  /* 两栏都已隐藏，四种折叠组合一律单列 */
+  .notes-workspace,
+  .notes-workspace.is-no-explorer,
+  .notes-workspace.is-no-side,
+  .notes-workspace.is-no-explorer.is-no-side {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .explorer-panel {
+    display: none;
+  }
+
+  /* 笔记树改走抽屉，收起它的开关没有意义 */
+  .col-toggle.is-left {
     display: none;
   }
 
