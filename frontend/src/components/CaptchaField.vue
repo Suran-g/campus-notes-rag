@@ -71,12 +71,12 @@ defineExpose({ refresh })
 .captcha-image {
   height: 32px;
   border-radius: 4px;
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--cn-line);
   cursor: pointer;
 }
 
 .captcha-placeholder {
   font-size: 12px;
-  color: #909399;
+  color: var(--cn-ink-2);
 }
 </style>

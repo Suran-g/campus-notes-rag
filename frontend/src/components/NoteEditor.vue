@@ -277,7 +277,7 @@ function handleEditorClick(event: MouseEvent) {
   width: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
 }
 
 .editor-header {

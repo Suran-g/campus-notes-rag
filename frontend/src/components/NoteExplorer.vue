@@ -201,7 +201,7 @@ function handleClearFilters() {
   width: 100%;
   height: 100%;
   min-height: 0;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
   border-right: 1px solid var(--el-border-color-lighter);
 }
 

@@ -143,7 +143,7 @@ async function handleSubmit() {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: #f5f7fa;
+  background: var(--cn-canvas);
 }
 
 .auth-card {
@@ -165,10 +165,10 @@ async function handleSubmit() {
   justify-content: center;
   gap: 4px;
   font-size: 14px;
-  color: #606266;
+  color: var(--cn-ink-2);
 }
 
 .footer-sep {
-  color: #c0c4cc;
+  color: var(--cn-ink-3);
 }
 </style>

@@ -598,7 +598,7 @@ onMounted(loadFiles)
   gap: 12px;
   align-items: center;
   padding: 8px 12px;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
   border-top: 1px solid var(--el-border-color-lighter);
   transition:
     background-color 0.15s ease,

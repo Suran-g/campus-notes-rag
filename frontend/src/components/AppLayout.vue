@@ -144,7 +144,7 @@ onMounted(async () => {
   height: 100dvh;
   overflow: hidden;
   color: var(--el-text-color-primary);
-  background: var(--el-bg-color-page, #f5f7fa);
+  background: var(--cn-canvas);
 }
 
 .app-header {
@@ -157,7 +157,7 @@ onMounted(async () => {
   gap: 16px;
   height: 56px;
   padding: 0 20px;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
@@ -178,7 +178,7 @@ onMounted(async () => {
   height: 28px;
   font-size: 15px;
   font-weight: 700;
-  color: #fff;
+  color: var(--cn-surface);
   background: var(--el-color-primary);
   border-radius: 7px;
 }

@@ -199,7 +199,7 @@ function handleOpenSettings() {
   align-items: center;
   justify-content: center;
   min-height: 260px;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 4px;
 }

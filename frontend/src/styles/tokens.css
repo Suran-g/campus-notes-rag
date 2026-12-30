@@ -1,0 +1,73 @@
+/*
+ * Design tokens: the single source of truth for colour, shape, shadow and typography.
+ *
+ * This file must stay imported after `element-plus/dist/index.css` in `main.ts`,
+ * otherwise the `:root` overrides below lose to the component library defaults.
+ */
+
+:root {
+  /* Canvas and surfaces */
+  --cn-canvas: #f4f6fb;
+  --cn-surface: #ffffff;
+  --cn-surface-2: #f7f9fc;
+  --cn-surface-3: #f1f4fa;
+  --cn-line: #edf0f7;
+
+  /* Text */
+  --cn-ink: #1f2937;
+  --cn-ink-2: #64748b;
+  --cn-ink-3: #94a3b8;
+
+  /* Accents: blue leads, purple supports */
+  --cn-blue: #2f80ed;
+  --cn-blue-soft: rgba(47, 128, 237, 0.1);
+  --cn-purple: #7c5cf6;
+  --cn-purple-soft: rgba(124, 92, 246, 0.1);
+  --cn-green: #22c55e;
+  --cn-red: #ef4444;
+  --cn-amber: #f59e0b;
+  --cn-grad: linear-gradient(135deg, #5b8def 0%, #7c5cf6 100%);
+
+  /* Shape and shadow */
+  --cn-r-xl: 24px;
+  --cn-r-lg: 16px;
+  --cn-r-md: 12px;
+  --cn-r-sm: 10px;
+  --cn-r-pill: 999px;
+  --cn-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --cn-shadow-lg: 0 26px 60px -22px rgba(16, 24, 40, 0.38), 0 2px 6px rgba(16, 24, 40, 0.06);
+
+  /* System font stacks only: no web font is loaded. */
+  --cn-sans:
+    -apple-system, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC',
+    'Microsoft YaHei', sans-serif;
+  --cn-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* ── Element Plus theme mapping ── */
+  --el-color-primary: var(--cn-blue);
+  --el-color-primary-rgb: 47, 128, 237;
+  --el-color-primary-dark-2: #2466be;
+  --el-color-primary-light-3: #6ba3f2;
+  --el-color-primary-light-5: #97bef6;
+  --el-color-primary-light-7: #c3d9fa;
+  --el-color-primary-light-8: #d9e7fc;
+  --el-color-primary-light-9: #edf4fe;
+  --el-color-success: var(--cn-green);
+  --el-color-danger: var(--cn-red);
+  --el-color-warning: var(--cn-amber);
+  --el-border-radius-base: var(--cn-r-sm);
+  --el-border-radius-small: 8px;
+  --el-border-radius-round: var(--cn-r-pill);
+  --el-bg-color: var(--cn-surface);
+  --el-bg-color-page: var(--cn-canvas);
+  --el-text-color-primary: var(--cn-ink);
+  --el-text-color-regular: #475569;
+  --el-text-color-secondary: var(--cn-ink-2);
+  --el-text-color-placeholder: var(--cn-ink-3);
+  --el-border-color: #e5e9f0;
+  --el-border-color-light: var(--cn-line);
+  --el-border-color-lighter: var(--cn-line);
+  --el-fill-color-light: var(--cn-surface-2);
+  --el-fill-color-blank: var(--cn-surface);
+  --el-font-family: var(--cn-sans);
+}

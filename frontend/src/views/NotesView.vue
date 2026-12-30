@@ -310,7 +310,7 @@ onMounted(async () => {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  background: var(--el-bg-color-page, #f5f7fa);
+  background: var(--cn-canvas);
 }
 
 .explorer-panel {
@@ -326,7 +326,7 @@ onMounted(async () => {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
 }
 
 .mobile-explorer-bar {
@@ -336,7 +336,7 @@ onMounted(async () => {
   align-items: center;
   min-width: 0;
   padding: 8px 12px;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 

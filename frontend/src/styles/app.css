@@ -1,5 +1,13 @@
 /* Shared page shell and state styles used by routed views. */
 
+body {
+  font-family: var(--cn-sans);
+  color: var(--cn-ink);
+  background: var(--cn-canvas);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
 .page-shell {
   display: flex;
   flex: 1 1 auto;
@@ -27,7 +35,7 @@
   padding: 24px;
   color: var(--el-text-color-secondary);
   text-align: center;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
 }

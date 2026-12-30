@@ -301,7 +301,7 @@ function handleOpenSettings() {
   min-height: 0;
   overflow: hidden;
   color: var(--el-text-color-primary);
-  background: var(--el-bg-color-page, #f5f7fa);
+  background: var(--cn-canvas);
 }
 
 .header-actions {
@@ -375,7 +375,7 @@ function handleOpenSettings() {
 }
 
 .chat-message.is-user .message-avatar {
-  color: #fff;
+  color: var(--cn-surface);
   background: var(--el-color-primary);
 }
 
@@ -408,7 +408,7 @@ function handleOpenSettings() {
 .assistant-bubble {
   min-width: 0;
   padding: 12px 16px;
-  background: var(--el-bg-color, #fff);
+  background: var(--cn-surface);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 2px 12px 12px 12px;
 }

@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  background: var(--el-bg-color-page, #f5f7fa);
+  background: var(--cn-canvas);
 }
 
 .graph-body {
@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--el-text-color-secondary);
   pointer-events: none;
-  background: color-mix(in srgb, var(--el-bg-color, #fff) 88%, transparent);
+  background: color-mix(in srgb, var(--cn-surface) 88%, transparent);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 6px;
 }
