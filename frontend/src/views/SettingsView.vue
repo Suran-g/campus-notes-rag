@@ -578,4 +578,15 @@ onBeforeUnmount(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/*
+ * 矮视口兜底：主区内容会超出可用高度且没有滚动条，AI 表单底部的
+ * 保存 / 测试连接 / 恢复环境变量配置会变得不可操作，因此只在矮屏允许主区内部滚动。
+ * 常规高度下仍然零滚动，外壳与顶栏 / 状态栏依然钉住。
+ */
+@media (max-height: 700px) {
+  .settings-body {
+    overflow-y: auto;
+  }
+}
 </style>
