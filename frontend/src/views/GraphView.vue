@@ -274,7 +274,8 @@ onBeforeUnmount(() => {
         </section>
 
         <section>
-          <h4>选中节点</h4>
+          <h4>当前节点</h4>
+          <p class="node-hint">把指针移到节点上查看详情</p>
           <div v-if="selectedNode" class="node-card">
             <b class="node-title">{{ selectedNode.title }}</b>
             <p class="node-meta">
@@ -364,7 +365,7 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-/* ── 右侧栏：图例 / 统计 / 覆盖 / 选中节点 ── */
+/* ── 右侧栏：图例 / 统计 / 覆盖 / 当前节点 ── */
 .graph-side {
   gap: 18px;
   padding: 16px;
@@ -462,6 +463,12 @@ onBeforeUnmount(() => {
   height: 100%;
   background: var(--cn-blue);
   border-radius: var(--cn-r-pill);
+}
+
+.node-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--cn-ink-3);
 }
 
 .node-card {
