@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '@/utils/markdownConfig'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Menu } from '@element-plus/icons-vue'
@@ -8,6 +8,7 @@ import AppLayout from '@/components/AppLayout.vue'
 import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
 import { useNotesStore } from '@/stores/notes'
+import { workspace } from '@/state/workspace'
 import { toErrorMessage } from '@/utils/errors'
 import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
 
@@ -31,6 +32,15 @@ const editorDirty = ref(false)
 const explorerOpen = ref(false)
 
 const selectedNoteId = computed(() => notes.selectedNote?.noteId ?? null)
+
+// 状态栏（AppLayout）读取 workspace.dirty，这里把编辑器的脏标记同步过去。
+watch(editorDirty, (dirty) => {
+  workspace.dirty = dirty
+})
+
+onBeforeUnmount(() => {
+  workspace.dirty = false
+})
 
 async function runNotesAction(action: () => Promise<unknown>) {
   try {

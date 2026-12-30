@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -13,6 +13,8 @@ import {
   Share,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { useNotesStore } from '@/stores/notes'
+import { workspace } from '@/state/workspace'
 
 defineProps<{ fluid?: boolean }>()
 
@@ -33,12 +35,48 @@ const navItems: NavItem[] = [
 ]
 
 const auth = useAuthStore()
+const notes = useNotesStore()
 const route = useRoute()
 const router = useRouter()
 const drawerOpen = ref(false)
+// 命令面板本体由 #91 提供，这里只保留入口按钮与 ⌘K / Ctrl+K 快捷键。
+const paletteOpen = ref(false)
 const initialized = ref(false)
 
 const showUser = computed(() => Boolean(auth.user))
+
+const routeLabel = computed(() => navItems.find((item) => item.name === route.name)?.label ?? '')
+
+const crumbs = computed(() => [routeLabel.value, ...workspace.trail].filter(Boolean))
+
+const statusNote = computed(() => notes.selectedNote)
+
+const wordCount = computed(() => (statusNote.value?.contentMd ?? '').replace(/\s/g, '').length)
+
+const updatedAt = computed(() => {
+  const noteId = statusNote.value?.noteId
+  if (!noteId) return ''
+  const summary = notes.notes.find((note) => note.noteId === noteId)
+  if (!summary?.updatedAt) return ''
+  return summary.updatedAt.slice(5, 16).replace('T', ' ')
+})
+
+const indexLabel = computed(() => {
+  switch (statusNote.value?.indexStatus) {
+    case 'INDEXED':
+      return '已索引'
+    case 'PROCESSING':
+      return '索引中'
+    case 'PENDING':
+      return '待索引'
+    case 'FAILED':
+      return '索引失败'
+    default:
+      return ''
+  }
+})
+
+const initial = computed(() => (auth.user?.username ?? '').slice(0, 1).toUpperCase())
 
 function isActive(name: string): boolean {
   return route.name === name
@@ -59,9 +97,21 @@ function closeDrawer() {
   drawerOpen.value = false
 }
 
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    paletteOpen.value = !paletteOpen.value
+  }
+}
+
 onMounted(async () => {
   await auth.initialize()
   initialized.value = true
+  window.addEventListener('keydown', handleGlobalKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown)
 })
 </script>
 
@@ -73,26 +123,29 @@ onMounted(async () => {
         <span class="brand-text">校园笔记</span>
       </RouterLink>
 
-      <nav class="app-nav" aria-label="主导航">
-        <RouterLink
-          v-for="item in navItems"
-          :key="item.name"
-          :to="{ name: item.name }"
-          class="app-nav-link"
-          :class="{ 'is-active': isActive(item.name) }"
-        >
-          <el-icon><component :is="item.icon" /></el-icon>
-          <span>{{ item.label }}</span>
-        </RouterLink>
+      <nav class="app-crumbs" aria-label="面包屑">
+        <template v-for="(crumb, index) in crumbs" :key="`${crumb}-${index}`">
+          <i v-if="index > 0" aria-hidden="true">/</i>
+          <span v-if="index < crumbs.length - 1">{{ crumb }}</span>
+          <b v-else>{{ crumb }}</b>
+        </template>
       </nav>
 
+      <button type="button" class="app-cmdk" aria-label="打开命令面板" @click="paletteOpen = true">
+        <el-icon><Search /></el-icon>
+        <span>搜索笔记或输入命令</span>
+        <kbd>⌘K</kbd>
+      </button>
+
       <div v-if="showUser" class="app-user">
+        <span class="app-avatar" aria-hidden="true">{{ initial }}</span>
         <span class="app-username" :title="auth.user?.username">{{ auth.user?.username }}</span>
-        <el-tag size="small" type="info" effect="plain">{{ auth.user?.role }}</el-tag>
-        <el-button link type="danger" @click="handleLogout">退出登录</el-button>
+        <span class="app-online" aria-hidden="true"></span>
+        <span class="app-role">{{ auth.user?.role }}</span>
+        <button type="button" class="app-logout" @click="handleLogout">退出</button>
       </div>
       <div v-else-if="initialized" class="app-user">
-        <el-button link type="primary" @click="handleLogin">登录</el-button>
+        <button type="button" class="app-logout" @click="handleLogin">登录</button>
       </div>
 
       <el-button
@@ -104,9 +157,38 @@ onMounted(async () => {
       />
     </header>
 
-    <main class="app-main" :class="{ 'is-fluid': fluid }">
-      <slot />
-    </main>
+    <div class="app-body">
+      <nav class="app-rail" aria-label="主导航">
+        <RouterLink
+          v-for="item in navItems"
+          :key="item.name"
+          :to="{ name: item.name }"
+          class="app-rail-link"
+          :class="{ 'is-active': isActive(item.name) }"
+          :title="item.label"
+          :aria-label="item.label"
+        >
+          <el-icon><component :is="item.icon" /></el-icon>
+        </RouterLink>
+      </nav>
+
+      <main class="app-main" :class="{ 'is-fluid': fluid }">
+        <slot />
+      </main>
+    </div>
+
+    <footer class="app-status">
+      <span class="status-ok" :class="{ 'is-dirty': workspace.dirty }">
+        <i class="status-dot" aria-hidden="true"></i>{{ workspace.dirty ? '未保存' : '已保存' }}
+      </span>
+      <template v-if="statusNote">
+        <span>字数 <b>{{ wordCount }}</b></span>
+        <span v-if="updatedAt">更新 <b>{{ updatedAt }}</b></span>
+        <span v-if="indexLabel">索引 <b>{{ indexLabel }}</b></span>
+      </template>
+      <span class="status-spacer"></span>
+      <span>⌘K 命令 · ⌘S 保存</span>
+    </footer>
 
     <el-drawer v-model="drawerOpen" direction="ltr" size="280px" title="导航" class="nav-drawer">
       <nav class="drawer-nav" aria-label="移动端导航">
@@ -126,7 +208,7 @@ onMounted(async () => {
       <div v-if="showUser" class="drawer-user">
         <div class="drawer-user-info">
           <span class="app-username">{{ auth.user?.username }}</span>
-          <el-tag size="small" type="info" effect="plain">{{ auth.user?.role }}</el-tag>
+          <span class="app-role">{{ auth.user?.role }}</span>
         </div>
         <el-button type="danger" plain @click="handleLogout">退出登录</el-button>
       </div>
@@ -143,103 +225,155 @@ onMounted(async () => {
   flex-direction: column;
   height: 100dvh;
   overflow: hidden;
-  color: var(--el-text-color-primary);
+  color: var(--cn-ink);
   background: var(--cn-canvas);
 }
 
+/* ── 顶栏：品牌 · 面包屑 · ⌘K · 用户 ── */
 .app-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
   display: flex;
-  flex: 0 0 56px;
+  flex: 0 0 52px;
   align-items: center;
   gap: 16px;
-  height: 56px;
-  padding: 0 20px;
+  height: 52px;
+  padding: 0 18px;
   background: var(--cn-surface);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--cn-line);
 }
 
 .app-brand {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
-  color: var(--el-text-color-primary);
+  gap: 9px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--cn-ink);
   text-decoration: none;
 }
 
 .brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  font-size: 15px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
   font-weight: 700;
-  color: var(--cn-surface);
-  background: var(--el-color-primary);
-  border-radius: 7px;
+  color: #fff;
+  background: var(--cn-grad);
+  border-radius: 9px;
 }
 
-.brand-text {
-  font-size: 17px;
-  font-weight: 600;
+.app-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--cn-ink-3);
   white-space: nowrap;
 }
 
-.app-nav {
+.app-crumbs i {
+  font-style: normal;
+  color: #cbd5e1;
+}
+
+.app-crumbs b {
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--cn-ink);
+  text-overflow: ellipsis;
+}
+
+.app-cmdk {
   display: flex;
   flex: 1 1 auto;
-  gap: 2px;
   align-items: center;
-  min-width: 0;
-  margin-left: 8px;
-  overflow: hidden;
+  gap: 9px;
+  max-width: 430px;
+  height: 34px;
+  padding: 0 8px 0 14px;
+  margin: 0 auto;
+  font-size: 12.5px;
+  color: var(--cn-ink-3);
+  cursor: pointer;
+  background: var(--cn-surface-2);
+  border: 1px solid var(--cn-line);
+  border-radius: var(--cn-r-pill);
 }
 
-.app-nav-link {
-  display: inline-flex;
-  flex: 0 0 auto;
-  gap: 5px;
-  align-items: center;
-  padding: 6px 10px;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-  text-decoration: none;
-  border-radius: 6px;
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease;
+.app-cmdk:hover {
+  color: var(--cn-ink-2);
+  border-color: #dfe4ee;
 }
 
-.app-nav-link:hover {
-  color: var(--el-color-primary);
-  background: var(--el-fill-color-light);
-}
-
-.app-nav-link.is-active {
-  font-weight: 600;
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
+.app-cmdk kbd {
+  padding: 3px 7px;
+  margin-left: auto;
+  font-family: var(--cn-mono);
+  font-size: 11px;
+  color: var(--cn-purple);
+  background: var(--cn-purple-soft);
+  border-radius: 7px;
 }
 
 .app-user {
   display: flex;
   flex: 0 0 auto;
-  gap: 8px;
   align-items: center;
-  margin-left: auto;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--cn-ink-2);
+  white-space: nowrap;
+}
+
+.app-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--cn-grad);
+  border-radius: 50%;
 }
 
 .app-username {
   max-width: 160px;
   overflow: hidden;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.app-online {
+  width: 7px;
+  height: 7px;
+  background: var(--cn-green);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+}
+
+.app-role {
+  padding: 2px 9px;
+  font-size: 11px;
+  color: var(--cn-ink-2);
+  background: var(--cn-surface-3);
+  border-radius: var(--cn-r-pill);
+}
+
+.app-logout {
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--cn-ink-2);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.app-logout:hover {
+  color: var(--cn-blue);
 }
 
 .nav-toggle {
@@ -248,10 +382,57 @@ onMounted(async () => {
   margin-left: auto;
 }
 
+/* ── 主体：图标栏卡片 + 内容区 ── */
+.app-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.app-rail {
+  display: flex;
+  flex: 0 0 52px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 52px;
+  padding: 12px 0;
+  background: var(--cn-surface);
+  border-radius: var(--cn-r-lg);
+  box-shadow: var(--cn-shadow);
+}
+
+.app-rail-link {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--cn-ink-3);
+  border-radius: 12px;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.app-rail-link:hover {
+  color: var(--cn-ink);
+  background: var(--cn-surface-3);
+}
+
+.app-rail-link.is-active {
+  color: #fff;
+  background: var(--cn-grad);
+  box-shadow: 0 10px 18px -10px rgba(91, 141, 239, 0.9);
+}
+
 .app-main {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
 }
@@ -260,6 +441,49 @@ onMounted(async () => {
   overflow: hidden;
 }
 
+/* ── 底部状态栏 ── */
+.app-status {
+  display: flex;
+  flex: 0 0 30px;
+  align-items: center;
+  gap: 16px;
+  height: 30px;
+  padding: 0 18px;
+  font-size: 11.5px;
+  color: var(--cn-ink-3);
+  background: var(--cn-surface);
+  border-top: 1px solid var(--cn-line);
+}
+
+.app-status b {
+  font-weight: 600;
+  color: var(--cn-ink-2);
+}
+
+.status-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--cn-green);
+}
+
+.status-ok.is-dirty {
+  color: var(--cn-amber);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  background: currentcolor;
+  border-radius: 50%;
+}
+
+.status-spacer {
+  flex: 1;
+}
+
+/* ── 移动端抽屉 ── */
 .drawer-nav {
   display: flex;
   flex-direction: column;
@@ -272,16 +496,16 @@ onMounted(async () => {
   align-items: center;
   padding: 10px 12px;
   font-size: 14px;
-  color: var(--el-text-color-regular);
+  color: var(--cn-ink-2);
   text-decoration: none;
-  border-radius: 6px;
+  border-radius: var(--cn-r-sm);
 }
 
 .drawer-link:hover,
 .drawer-link.is-active {
   font-weight: 600;
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
+  color: var(--cn-blue);
+  background: var(--cn-blue-soft);
 }
 
 .drawer-user {
@@ -290,7 +514,7 @@ onMounted(async () => {
   gap: 12px;
   padding-top: 16px;
   margin-top: 20px;
-  border-top: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--cn-line);
 }
 
 .drawer-user-info {
@@ -299,14 +523,19 @@ onMounted(async () => {
   align-items: center;
 }
 
-@media (max-width: 960px) {
-  .app-nav,
+@media (max-width: 900px) {
+  .app-rail,
+  .app-crumbs,
   .app-user {
     display: none;
   }
 
   .nav-toggle {
     display: inline-flex;
+  }
+
+  .app-body {
+    padding: 8px;
   }
 }
 
@@ -316,8 +545,8 @@ onMounted(async () => {
     padding: 0 12px;
   }
 
-  .brand-text {
-    font-size: 16px;
+  .app-cmdk span {
+    display: none;
   }
 }
 </style>
