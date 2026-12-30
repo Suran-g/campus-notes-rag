@@ -7,6 +7,8 @@ import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { searchNotes } from '@/api/rag'
 import type { RagSearchResult } from '@/api/rag'
+import { toErrorMessage } from '@/utils/errors'
+import { formatScore } from '@/utils/score'
 
 const router = useRouter()
 
@@ -27,14 +29,6 @@ const resultCountText = computed(() =>
     : '',
 )
 
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '语义搜索失败，请稍后重试'
-}
-
-function formatScore(score: number): string {
-  return Number.isFinite(score) ? score.toFixed(3) : '-'
-}
-
 async function runSearch() {
   const keyword = query.value.trim()
   if (!keyword) {
@@ -51,7 +45,7 @@ async function runSearch() {
     hasSearched.value = true
   } catch (error) {
     if (requestId !== latestRequest) return
-    const message = toMessage(error)
+    const message = toErrorMessage(error, '语义搜索失败，请稍后重试')
     results.value = []
     hasSearched.value = true
     errorMessage.value = message

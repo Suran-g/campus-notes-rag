@@ -8,6 +8,7 @@ import AppLayout from '@/components/AppLayout.vue'
 import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
 import { useNotesStore } from '@/stores/notes'
+import { toErrorMessage } from '@/utils/errors'
 import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
 
 interface NoteSavePayload {
@@ -31,15 +32,11 @@ const explorerOpen = ref(false)
 
 const selectedNoteId = computed(() => notes.selectedNote?.noteId ?? null)
 
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '操作失败，请稍后重试'
-}
-
 async function runNotesAction(action: () => Promise<unknown>) {
   try {
     await action()
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   }
 }
 
@@ -145,7 +142,7 @@ async function handleSave(payload: NoteSavePayload) {
       ElMessage.warning(`链接提示：${notes.lastLinkWarnings.join('；')}`)
     }
   } catch (error) {
-    const message = toMessage(error)
+    const message = toErrorMessage(error, '操作失败，请稍后重试')
     if (message.includes('版本冲突')) {
       ElMessage.warning('笔记已更新，正在重新加载')
       const noteId = notes.selectedNote?.noteId
@@ -153,7 +150,7 @@ async function handleSave(payload: NoteSavePayload) {
         try {
           await notes.openNote(noteId)
         } catch (reloadError) {
-          ElMessage.error(toMessage(reloadError))
+          ElMessage.error(toErrorMessage(reloadError, '操作失败，请稍后重试'))
         }
       }
     } else {
@@ -193,7 +190,7 @@ async function handleDelete(payload: NoteDeletePayload) {
     await notes.deleteNote({ noteId: payload.noteId, version: payload.version })
     ElMessage.success('笔记已删除')
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   } finally {
     saving.value = false
   }
@@ -206,7 +203,7 @@ async function handleCreateFolder() {
     await notes.createFolder(name)
     ElMessage.success('文件夹已创建')
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   }
 }
 
@@ -217,7 +214,7 @@ async function handleCreateTag() {
     await notes.createTag(name)
     ElMessage.success('标签已创建')
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   }
 }
 

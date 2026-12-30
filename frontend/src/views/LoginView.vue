@@ -5,6 +5,8 @@ import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import CaptchaField from '@/components/CaptchaField.vue'
 import { useAuthStore } from '@/stores/auth'
+import { toErrorMessage } from '@/utils/errors'
+import { utf8ByteLength } from '@/utils/utf8'
 
 interface LoginForm {
   username: string
@@ -21,10 +23,6 @@ const formRef = ref<FormInstance>()
 const captchaFieldRef = ref<InstanceType<typeof CaptchaField>>()
 const submitting = ref(false)
 const form = reactive<LoginForm>({ username: '', password: '', captchaId: '', captchaCode: '' })
-
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).length
-}
 
 const rules: FormRules<LoginForm> = {
   username: [
@@ -73,7 +71,7 @@ async function handleSubmit() {
     const redirect = route.query.redirect
     await router.push(typeof redirect === 'string' ? redirect : '/')
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '登录失败')
+    ElMessage.error(toErrorMessage(error, '登录失败'))
     // 验证码是一次性的：登录失败（无论验证码错还是密码错）后当前 captchaId 已作废，必须换新图
     await captchaFieldRef.value?.refresh()
   } finally {

@@ -8,6 +8,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import { getRagSettings, reindexNotes } from '@/api/rag'
 import type { RagSettings } from '@/api/rag'
 import AiConfigCard from '@/components/AiConfigCard.vue'
+import { toErrorMessage } from '@/utils/errors'
 
 type StatTone = 'default' | 'success' | 'warning' | 'primary' | 'danger'
 
@@ -50,17 +51,13 @@ const indexStats = computed<IndexStat[]>(() => {
   ]
 })
 
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '操作失败，请稍后重试'
-}
-
 async function loadSettings() {
   loading.value = true
   loadError.value = null
   try {
     settings.value = await getRagSettings()
   } catch (error) {
-    const message = toMessage(error)
+    const message = toErrorMessage(error, '操作失败，请稍后重试')
     loadError.value = message
     ElMessage.error(message)
   } finally {
@@ -74,7 +71,7 @@ async function refreshSettings() {
     settings.value = await getRagSettings()
     loadError.value = null
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   } finally {
     refreshing.value = false
   }
@@ -96,7 +93,7 @@ async function handleReindex() {
     ElMessage.success(`已加入重建队列：${queued} 篇笔记`)
     scheduleRefresh()
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   } finally {
     reindexing.value = false
   }

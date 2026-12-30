@@ -5,7 +5,9 @@ import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import CaptchaField from '@/components/CaptchaField.vue'
 import { useAuthStore } from '@/stores/auth'
+import { toErrorMessage } from '@/utils/errors'
 import { usernamePolicyError } from '@/utils/usernamePolicy'
+import { utf8ByteLength } from '@/utils/utf8'
 
 interface RegisterForm {
   username: string
@@ -28,10 +30,6 @@ const form = reactive<RegisterForm>({
   captchaId: '',
   captchaCode: '',
 })
-
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).length
-}
 
 const rules: FormRules<RegisterForm> = {
   username: [
@@ -101,7 +99,7 @@ async function handleSubmit() {
     ElMessage.success('注册成功，请登录')
     await router.push({ name: 'login' })
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '注册失败')
+    ElMessage.error(toErrorMessage(error, '注册失败'))
     // 验证码是一次性的：注册失败（无论验证码错还是用户名冲突）后当前 captchaId 已作废，必须换新图
     await captchaFieldRef.value?.refresh()
   } finally {

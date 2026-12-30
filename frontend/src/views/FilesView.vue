@@ -28,6 +28,7 @@ import {
   uploadFile,
 } from '@/api/files'
 import type { FileAsset } from '@/api/files'
+import { toErrorMessage } from '@/utils/errors'
 
 const files = ref<FileAsset[]>([])
 const loading = ref(true)
@@ -54,10 +55,6 @@ const allowedTypesText = computed(() =>
   FILE_ALLOWED_EXTENSIONS.map((extension) => extension.toUpperCase()).join('、'),
 )
 
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '操作失败，请稍后重试'
-}
-
 async function loadFiles() {
   if (reordering.value) return
   loading.value = true
@@ -66,7 +63,7 @@ async function loadFiles() {
     const response = await listFiles()
     files.value = response.items
   } catch (error) {
-    const message = toMessage(error)
+    const message = toErrorMessage(error, '操作失败，请稍后重试')
     loadError.value = message
     ElMessage.error(message)
   } finally {
@@ -101,7 +98,7 @@ async function handleUpload(options: UploadRequestOptions): Promise<void> {
     loadError.value = null
     ElMessage.success(`已上传「${created.name}」`)
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
     throw error
   } finally {
     uploading.value = false
@@ -115,7 +112,7 @@ async function handleDownload(file: FileAsset) {
     await downloadFile(file.fileId, file.name)
     ElMessage.success('下载已开始')
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   } finally {
     downloadingId.value = null
   }
@@ -138,7 +135,7 @@ async function handleDelete(file: FileAsset) {
     files.value = files.value.filter((item) => item.fileId !== file.fileId)
     ElMessage.success('资料已删除')
   } catch (error) {
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   } finally {
     deletingId.value = null
   }
@@ -190,7 +187,7 @@ async function persistOrder(next: FileAsset[], previous: FileAsset[]) {
     ElMessage.success('排序已保存')
   } catch (error) {
     files.value = previous
-    ElMessage.error(toMessage(error))
+    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
   } finally {
     reordering.value = false
   }

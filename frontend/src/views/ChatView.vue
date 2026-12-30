@@ -10,7 +10,9 @@ import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { askAi } from '@/api/ai'
 import type { AiChatSource } from '@/api/ai'
+import { toErrorMessage } from '@/utils/errors'
 import { sanitizeAiHtml } from '@/utils/markdown'
+import { formatScore } from '@/utils/score'
 
 interface ChatMessage {
   id: number
@@ -35,14 +37,6 @@ const messagesEl = ref<HTMLElement | null>(null)
 let nextMessageId = 1
 
 const canSend = computed(() => !loading.value && question.value.trim().length > 0)
-
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '问答失败，请稍后重试'
-}
-
-function formatScore(score: number): string {
-  return Number.isFinite(score) ? score.toFixed(3) : '-'
-}
 
 function sourceLabel(source: AiChatSource, index: number): string {
   return `[${index + 1}] ${source.title}${source.heading ? ` · ${source.heading}` : ''}`
@@ -76,7 +70,7 @@ async function askQuestion(questionText: string) {
     messages.value.push({
       id: nextMessageId++,
       role: 'assistant',
-      content: toMessage(error),
+      content: toErrorMessage(error, '问答失败，请稍后重试'),
       sources: [],
       status: 'error',
       question: questionText,

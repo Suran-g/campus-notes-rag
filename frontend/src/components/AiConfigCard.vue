@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { clearAiSettings, getAiSettings, testAiSettings, updateAiSettings } from '@/api/ai'
 import type { AiSettings } from '@/api/ai'
+import { toErrorMessage } from '@/utils/errors'
 
 const settings = ref<AiSettings | null>(null)
 const loading = ref(true)
@@ -26,10 +27,6 @@ const providerOptions = computed(() => {
   return current && !base.includes(current) ? [current, ...base] : base
 })
 
-function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '操作失败，请稍后重试'
-}
-
 function sourceLabel(source: AiSettings['apiKeySource']): string {
   if (source === 'runtime') return '在线配置'
   if (source === 'environment') return '环境变量'
@@ -52,7 +49,7 @@ async function loadSettings() {
   try {
     applySettings(await getAiSettings())
   } catch (loadError) {
-    error.value = toMessage(loadError)
+    error.value = toErrorMessage(loadError, '操作失败，请稍后重试')
   } finally {
     loading.value = false
   }
@@ -86,7 +83,7 @@ async function handleSave() {
     applySettings(await updateAiSettings(payload))
     ElMessage.success('AI 配置已保存并立即生效')
   } catch (saveError) {
-    ElMessage.error(toMessage(saveError))
+    ElMessage.error(toErrorMessage(saveError, '操作失败，请稍后重试'))
   } finally {
     saving.value = false
   }
@@ -114,7 +111,7 @@ async function handleTest() {
     })
     testResult.value = { type: 'success', message: '连接成功，模型已响应。' }
   } catch (testError) {
-    testResult.value = { type: 'error', message: toMessage(testError) }
+    testResult.value = { type: 'error', message: toErrorMessage(testError, '操作失败，请稍后重试') }
   } finally {
     testing.value = false
   }
@@ -141,7 +138,7 @@ async function handleClearOverride() {
     testResult.value = null
     ElMessage.success('已恢复环境变量配置')
   } catch (clearError) {
-    ElMessage.error(toMessage(clearError))
+    ElMessage.error(toErrorMessage(clearError, '操作失败，请稍后重试'))
   } finally {
     clearing.value = false
   }

@@ -13,6 +13,7 @@ import type { TooltipComponentOption } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { getGraph } from '@/api/graph'
 import type { GraphData } from '@/api/graph'
+import { toErrorMessage } from '@/utils/errors'
 import { buildGraphLinks, formatGraphTooltip } from '@/utils/graph'
 import type { GraphTooltipParams } from '@/utils/graph'
 
@@ -131,7 +132,7 @@ async function loadGraph() {
   try {
     graph.value = await getGraph()
   } catch (error) {
-    const message = error instanceof Error ? error.message : '知识图谱加载失败'
+    const message = toErrorMessage(error, '知识图谱加载失败')
     loadError.value = message
     ElMessage.error(message)
   } finally {
