@@ -135,15 +135,36 @@ function handleOpenSettings() {
   router.push({ name: 'settings' })
 }
 
-/* ── 结果卡片：相关度档位与摘要关键词高亮 ── */
+/* ── 结果卡片：相关度连续渐变与摘要关键词高亮 ── */
 
-type ScoreTier = 'high' | 'mid' | 'low'
+// Gradient anchors calibrated against the relevance scores actually observed in
+// real queries (0.39 – 0.68): the former fixed tiers at 0.8 / 0.6 never matched
+// that data, so the colour now follows the score continuously across this
+// range and is clamped outside it.
+const SCORE_RED_AT = 0.35
+const SCORE_AMBER_AT = 0.525
+const SCORE_GREEN_AT = 0.7
 
-function scoreTier(score: number): ScoreTier {
-  if (!Number.isFinite(score)) return 'low'
-  if (score >= 0.8) return 'high'
-  if (score >= 0.6) return 'mid'
-  return 'low'
+// One decimal keeps the generated custom property readable; the colour stays
+// continuous across the whole range.
+function toPercent(ratio: number): number {
+  return Math.round(ratio * 1000) / 10
+}
+
+// The tag derives both its text and its background from --score-color, so only
+// this one value changes per result. The colour is interpolated between tokens
+// with color-mix(); no colour literal is written here.
+function scoreStyle(score: number): string {
+  // A score that cannot be compared (formatScore renders it as "-") stays
+  // neutral instead of being pushed to one end of the gradient.
+  if (!Number.isFinite(score)) return '--score-color: var(--cn-ink-3)'
+  const clamped = Math.min(Math.max(score, SCORE_RED_AT), SCORE_GREEN_AT)
+  if (clamped <= SCORE_AMBER_AT) {
+    const percent = toPercent((clamped - SCORE_RED_AT) / (SCORE_AMBER_AT - SCORE_RED_AT))
+    return `--score-color: color-mix(in srgb, var(--cn-amber) ${percent}%, var(--cn-red))`
+  }
+  const percent = toPercent((clamped - SCORE_AMBER_AT) / (SCORE_GREEN_AT - SCORE_AMBER_AT))
+  return `--score-color: color-mix(in srgb, var(--cn-green) ${percent}%, var(--cn-amber))`
 }
 
 interface SnippetSegment {
@@ -244,7 +265,7 @@ function snippetSegments(content: string): SnippetSegment[] {
               >
                 <div class="result-card-header">
                   <span class="result-title">{{ item.title }}</span>
-                  <span class="score-tag" :class="`is-${scoreTier(item.score)}`">
+                  <span class="score-tag" :style="scoreStyle(item.score)">
                     相关度 {{ formatScore(item.score) }}
                   </span>
                 </div>
@@ -453,26 +474,13 @@ function snippetSegments(content: string): SnippetSegment[] {
 
 .score-tag {
   flex: 0 0 auto;
-  padding: 2px 9px;
-  font-size: 11.5px;
+  padding: 3px 14px;
+  font-size: 17px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: color-mix(in srgb, var(--score-color, var(--cn-ink-3)) 72%, var(--cn-ink));
+  background: color-mix(in srgb, var(--score-color, var(--cn-ink-3)) 12%, var(--cn-surface));
   border-radius: var(--cn-r-pill);
-}
-
-.score-tag.is-high {
-  color: color-mix(in srgb, var(--cn-green) 72%, var(--cn-ink));
-  background: color-mix(in srgb, var(--cn-green) 12%, var(--cn-surface));
-}
-
-.score-tag.is-mid {
-  color: color-mix(in srgb, var(--cn-amber) 72%, var(--cn-ink));
-  background: color-mix(in srgb, var(--cn-amber) 14%, var(--cn-surface));
-}
-
-.score-tag.is-low {
-  color: color-mix(in srgb, var(--cn-red) 72%, var(--cn-ink));
-  background: color-mix(in srgb, var(--cn-red) 10%, var(--cn-surface));
 }
 
 .result-heading {
