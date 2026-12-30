@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus from 'element-plus'
 import FilesView from '@/views/FilesView.vue'
+import { FILE_ALLOWED_EXTENSIONS } from '@/api/files'
 import type { FileAsset } from '@/api/files'
 
 const { listFiles, uploadFile, deleteFile, reorderFiles, downloadFile } = vi.hoisted(() => ({
@@ -203,5 +204,16 @@ describe('FilesView', () => {
     expect(wrapper.find('button[aria-label="上移 a.pdf"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('button[aria-label="下移 a.pdf"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('.sort-hint').exists()).toBe(false)
+  })
+
+  it('fills the side panel from the listed files and the allowed extensions', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const side = wrapper.find('.files-side')
+    expect(side.findAll('.side-row b').map((value) => value.text())).toEqual(['3 个', '7.0 KB'])
+    expect(side.findAll('.ext-chip').map((chip) => chip.text())).toEqual([
+      ...FILE_ALLOWED_EXTENSIONS,
+    ])
   })
 })

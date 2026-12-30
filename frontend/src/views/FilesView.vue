@@ -55,6 +55,18 @@ const allowedTypesText = computed(() =>
   FILE_ALLOWED_EXTENSIONS.map((extension) => extension.toUpperCase()).join('、'),
 )
 
+/*
+ * The quota ceilings (max file count and total bytes) are backend configuration
+ * and no endpoint returns them, so the side panel only reports what the file
+ * list itself proves: how many files exist and what their sizes add up to.
+ * No percentage or "used / limit" figure is derived from a guessed ceiling.
+ */
+const usageReady = computed(() => !loading.value && !loadError.value)
+const totalSizeBytes = computed(() =>
+  files.value.reduce((sum, file) => sum + (Number.isFinite(file.size) ? file.size : 0), 0),
+)
+const usageHint = computed(() => (loadError.value ? '加载失败，暂时无法统计用量' : '正在统计用量…'))
+
 async function loadFiles() {
   if (reordering.value) return
   loading.value = true
@@ -307,289 +319,419 @@ onMounted(loadFiles)
 </script>
 
 <template>
-  <AppLayout>
-    <div class="page-shell">
-      <PageHeader title="课程资料" subtitle="上传、下载与管理你的课程资料" />
+  <AppLayout fluid>
+    <div class="files-workspace">
+      <section class="files-main">
+        <div class="files-head">
+          <PageHeader title="课程资料" subtitle="上传、下载与管理你的课程资料" />
+        </div>
 
-      <main class="files-body">
-        <el-card class="upload-card" shadow="never">
-          <template #header>
-            <span class="card-title">上传资料</span>
-          </template>
-          <el-upload
-            class="upload-uploader"
-            drag
-            :accept="FILE_ACCEPT"
-            :show-file-list="false"
-            :disabled="uploading || reordering"
-            :before-upload="beforeUpload"
-            :http-request="handleUpload"
-          >
-            <el-icon class="upload-icon"><UploadFilled /></el-icon>
-            <div class="upload-text">将文件拖到此处，或 <em>点击上传</em></div>
-            <div class="upload-hint">
-              支持 {{ allowedTypesText }}，单个文件不超过 {{ FILE_MAX_SIZE_MB }}MB
-            </div>
-          </el-upload>
-          <el-progress
-            v-if="uploading"
-            class="upload-progress"
-            :percentage="uploadPercent"
-            :stroke-width="6"
-          />
-        </el-card>
-
-        <el-card class="list-card" shadow="never">
-          <template #header>
-            <div class="card-header">
-              <span class="card-title">我的资料</span>
-              <div class="card-header-actions">
-                <span v-if="!loading" class="file-count">{{ fileCountText }}</span>
-                <el-button
-                  class="refresh-button"
-                  link
-                  type="primary"
-                  :icon="Refresh"
-                  :loading="loading"
-                  :disabled="reordering"
-                  @click="loadFiles"
-                >
-                  刷新
-                </el-button>
+        <main class="files-body">
+          <section class="upload-block">
+            <h2 class="block-title">上传资料</h2>
+            <el-upload
+              class="upload-uploader"
+              drag
+              :accept="FILE_ACCEPT"
+              :show-file-list="false"
+              :disabled="uploading || reordering"
+              :before-upload="beforeUpload"
+              :http-request="handleUpload"
+            >
+              <el-icon class="upload-icon"><UploadFilled /></el-icon>
+              <div class="upload-copy">
+                <div class="upload-text">将文件拖到此处，或 <em>点击上传</em></div>
+                <div class="upload-hint">
+                  支持 {{ allowedTypesText }}，单个文件不超过 {{ FILE_MAX_SIZE_MB }}MB
+                </div>
               </div>
-            </div>
-          </template>
+            </el-upload>
+            <el-progress
+              v-if="uploading"
+              class="upload-progress"
+              :percentage="uploadPercent"
+              :stroke-width="6"
+            />
+          </section>
 
-          <el-alert
-            v-if="loadError"
-            class="load-error"
-            type="error"
-            :closable="false"
-            show-icon
-            :title="`资料加载失败：${loadError}`"
-          />
-
-          <p v-if="!loading && !loadError && files.length > 1" class="sort-hint">
-            拖动左侧手柄调整顺序（落在目标行上半区插到前面、下半区插到后面，或拖到底部区域移到末尾），也可用上下按钮微调；排序结果会自动保存。
-          </p>
-
-          <div v-loading="loading || reordering" class="table-wrap">
-            <div v-if="!loading && !loadError && files.length === 0" class="table-empty">
-              <el-empty description="暂无资料，上传第一份课程资料吧" :image-size="80" />
-            </div>
-            <span v-else-if="!loading && loadError" class="table-empty-text">
-              资料加载失败，请点击“刷新”重试
-            </span>
-            <ul v-else-if="!loading" class="file-list" aria-label="资料列表">
-              <li class="file-row file-row-header" aria-hidden="true">
-                <span class="col-handle">排序</span>
-                <span class="col-name">名称</span>
-                <span class="col-meta">
-                  <span class="col-type">类型</span>
-                  <span class="col-size">大小</span>
-                  <span class="col-time">创建时间</span>
-                </span>
-                <span class="col-actions">操作</span>
-              </li>
-              <li
-                v-for="(row, index) in files"
-                :key="row.fileId"
-                class="file-row"
-                :class="{
-                  'is-dragging': draggingId === row.fileId,
-                  'is-drag-over': dragOverId === row.fileId,
-                  'is-reordering': reordering,
-                }"
-                @dragover="handleDragOver($event, row)"
-                @dragleave="handleDragLeave($event, row)"
-                @drop="handleDrop($event, row)"
+          <section class="list-block">
+            <div class="list-head">
+              <h2 class="block-title">我的资料</h2>
+              <span class="list-spacer"></span>
+              <span v-if="!loading" class="file-count">{{ fileCountText }}</span>
+              <el-button
+                class="refresh-button"
+                link
+                type="primary"
+                :icon="Refresh"
+                :loading="loading"
+                :disabled="reordering"
+                @click="loadFiles"
               >
-                <span class="col-handle">
-                  <button
-                    type="button"
-                    class="drag-handle"
-                    :draggable="canReorder"
-                    :disabled="!canReorder"
-                    :aria-label="`拖动调整 ${row.name} 的顺序`"
-                    title="拖动排序"
-                    @dragstart="handleDragStart($event, row)"
-                    @dragend="handleDragEnd"
-                  >
-                    <el-icon><Rank /></el-icon>
-                  </button>
-                  <span class="order-buttons">
+                刷新
+              </el-button>
+            </div>
+
+            <el-alert
+              v-if="loadError"
+              class="load-error"
+              type="error"
+              :closable="false"
+              show-icon
+              :title="`资料加载失败：${loadError}`"
+            />
+
+            <p v-if="!loading && !loadError && files.length > 1" class="sort-hint">
+              拖动左侧手柄调整顺序（落在目标行上半区插到前面、下半区插到后面，或拖到底部区域移到末尾），也可用上下按钮微调；排序结果会自动保存。
+            </p>
+
+            <div v-loading="loading || reordering" class="table-wrap">
+              <div v-if="!loading && !loadError && files.length === 0" class="table-empty">
+                <el-empty description="暂无资料，上传第一份课程资料吧" :image-size="80" />
+              </div>
+              <span v-else-if="!loading && loadError" class="table-empty-text">
+                资料加载失败，请点击“刷新”重试
+              </span>
+              <ul v-else-if="!loading" class="file-list" aria-label="资料列表">
+                <li class="file-row file-row-header" aria-hidden="true">
+                  <span class="col-handle">排序</span>
+                  <span class="col-name">名称</span>
+                  <span class="col-meta">
+                    <span class="col-type">类型</span>
+                    <span class="col-size">大小</span>
+                    <span class="col-time">创建时间</span>
+                  </span>
+                  <span class="col-actions">操作</span>
+                </li>
+                <li
+                  v-for="(row, index) in files"
+                  :key="row.fileId"
+                  class="file-row"
+                  :class="{
+                    'is-dragging': draggingId === row.fileId,
+                    'is-drag-over': dragOverId === row.fileId,
+                    'is-reordering': reordering,
+                  }"
+                  @dragover="handleDragOver($event, row)"
+                  @dragleave="handleDragLeave($event, row)"
+                  @drop="handleDrop($event, row)"
+                >
+                  <span class="col-handle">
                     <button
                       type="button"
-                      class="order-button"
-                      :disabled="!canReorder || index === 0"
-                      :aria-label="`上移 ${row.name}`"
-                      title="上移"
-                      @click="handleMove(row, -1)"
+                      class="drag-handle"
+                      :draggable="canReorder"
+                      :disabled="!canReorder"
+                      :aria-label="`拖动调整 ${row.name} 的顺序`"
+                      title="拖动排序"
+                      @dragstart="handleDragStart($event, row)"
+                      @dragend="handleDragEnd"
                     >
-                      <el-icon><ArrowUp /></el-icon>
+                      <el-icon><Rank /></el-icon>
                     </button>
-                    <button
-                      type="button"
-                      class="order-button"
-                      :disabled="!canReorder || index === files.length - 1"
-                      :aria-label="`下移 ${row.name}`"
-                      title="下移"
-                      @click="handleMove(row, 1)"
+                    <span class="order-buttons">
+                      <button
+                        type="button"
+                        class="order-button"
+                        :disabled="!canReorder || index === 0"
+                        :aria-label="`上移 ${row.name}`"
+                        title="上移"
+                        @click="handleMove(row, -1)"
+                      >
+                        <el-icon><ArrowUp /></el-icon>
+                      </button>
+                      <button
+                        type="button"
+                        class="order-button"
+                        :disabled="!canReorder || index === files.length - 1"
+                        :aria-label="`下移 ${row.name}`"
+                        title="下移"
+                        @click="handleMove(row, 1)"
+                      >
+                        <el-icon><ArrowDown /></el-icon>
+                      </button>
+                    </span>
+                  </span>
+                  <span class="col-name">
+                    <el-icon class="file-name-icon"><Document /></el-icon>
+                    <span class="file-name-text" :title="row.name">{{ row.name }}</span>
+                  </span>
+                  <span class="col-meta">
+                    <span class="col-type">
+                      <el-tag class="type-tag" size="small" type="info" disable-transitions>
+                        {{ typeLabel(row) }}
+                      </el-tag>
+                    </span>
+                    <span class="col-size">{{ formatSize(row.size) }}</span>
+                    <span class="col-time">{{ formatDateTime(row.createdAt) }}</span>
+                  </span>
+                  <span class="col-actions">
+                    <el-button
+                      link
+                      type="primary"
+                      :icon="Download"
+                      :loading="downloadingId === row.fileId"
+                      :disabled="deletingId === row.fileId || reordering"
+                      @click="handleDownload(row)"
                     >
-                      <el-icon><ArrowDown /></el-icon>
-                    </button>
+                      下载
+                    </el-button>
+                    <el-button
+                      link
+                      type="danger"
+                      :icon="Delete"
+                      :loading="deletingId === row.fileId"
+                      :disabled="downloadingId === row.fileId || reordering"
+                      @click="handleDelete(row)"
+                    >
+                      删除
+                    </el-button>
                   </span>
-                </span>
-                <span class="col-name">
-                  <el-icon class="file-name-icon"><Document /></el-icon>
-                  <span class="file-name-text" :title="row.name">{{ row.name }}</span>
-                </span>
-                <span class="col-meta">
-                  <span class="col-type">
-                    <el-tag size="small" type="info" disable-transitions>
-                      {{ typeLabel(row) }}
-                    </el-tag>
-                  </span>
-                  <span class="col-size">{{ formatSize(row.size) }}</span>
-                  <span class="col-time">{{ formatDateTime(row.createdAt) }}</span>
-                </span>
-                <span class="col-actions">
-                  <el-button
-                    link
-                    type="primary"
-                    :icon="Download"
-                    :loading="downloadingId === row.fileId"
-                    :disabled="deletingId === row.fileId || reordering"
-                    @click="handleDownload(row)"
-                  >
-                    下载
-                  </el-button>
-                  <el-button
-                    link
-                    type="danger"
-                    :icon="Delete"
-                    :loading="deletingId === row.fileId"
-                    :disabled="downloadingId === row.fileId || reordering"
-                    @click="handleDelete(row)"
-                  >
-                    删除
-                  </el-button>
-                </span>
-              </li>
-              <li
-                v-if="draggingId"
-                class="file-drop-tail"
-                :class="{ 'is-drag-over': dragOverId === DROP_TAIL }"
-                @dragover="handleTailDragOver"
-                @dragleave="handleTailDragLeave"
-                @drop="handleDropTail"
-              >
-                拖到此处移动到末尾
-              </li>
-            </ul>
+                </li>
+                <li
+                  v-if="draggingId"
+                  class="file-drop-tail"
+                  :class="{ 'is-drag-over': dragOverId === DROP_TAIL }"
+                  @dragover="handleTailDragOver"
+                  @dragleave="handleTailDragLeave"
+                  @drop="handleDropTail"
+                >
+                  拖到此处移动到末尾
+                </li>
+              </ul>
+            </div>
+          </section>
+        </main>
+      </section>
+
+      <aside class="files-side">
+        <section>
+          <h4>配额用量</h4>
+          <div v-if="usageReady" class="side-card">
+            <div class="side-row">
+              <span>已用文件数</span>
+              <b>{{ files.length }} 个</b>
+            </div>
+            <div class="side-row">
+              <span>已用总大小</span>
+              <b>{{ formatSize(totalSizeBytes) }}</b>
+            </div>
           </div>
-        </el-card>
-      </main>
+          <p v-else class="side-empty">{{ usageHint }}</p>
+        </section>
+
+        <section>
+          <h4>允许格式</h4>
+          <div class="ext-list">
+            <span v-for="extension in FILE_ALLOWED_EXTENSIONS" :key="extension" class="ext-chip">
+              {{ extension }}
+            </span>
+          </div>
+          <p class="side-empty">单个文件不超过 {{ FILE_MAX_SIZE_MB }}MB</p>
+        </section>
+
+        <section>
+          <h4>说明</h4>
+          <p class="side-empty">上传的文件保存在你的账号下，可随时下载或删除；删除后无法恢复。</p>
+          <p class="side-empty">拖动左侧手柄或使用上下按钮可调整顺序，排序结果会自动保存。</p>
+        </section>
+      </aside>
     </div>
   </AppLayout>
 </template>
 
 <style scoped>
+.files-workspace {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) clamp(200px, 22vw, 268px);
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.files-main,
+.files-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cn-surface);
+  border-radius: var(--cn-r-lg);
+  box-shadow: var(--cn-shadow);
+}
+
+/* ── 主区：标题 + 上传区 + 文件表格 ── */
+.files-head {
+  flex: 0 0 auto;
+  padding: 16px 20px 12px;
+}
+
 .files-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 16px;
-  width: 100%;
+  gap: 14px;
+  min-height: 0;
+  padding: 0 20px 16px;
+  overflow: hidden;
 }
 
-.card-title {
-  font-size: 15px;
+.block-title {
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
+  color: var(--cn-ink);
 }
 
-.upload-card :deep(.el-card__body) {
-  padding: 16px;
+/* ── 上传区 ── */
+.upload-block {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .upload-uploader {
   width: 100%;
 }
 
+/* The dragger reads these two for its padding, drag-over state included. */
 .upload-uploader :deep(.el-upload) {
+  --el-upload-dragger-padding-vertical: 18px;
+  --el-upload-dragger-padding-horizontal: 20px;
   width: 100%;
 }
 
 .upload-uploader :deep(.el-upload-dragger) {
-  padding: 28px 16px;
-  border-radius: 8px;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  text-align: left;
+  background: var(--cn-surface-2);
+  border: 1.5px dashed color-mix(in srgb, var(--cn-ink-3) 45%, var(--cn-surface));
+  border-radius: var(--cn-r-md);
+}
+
+.upload-uploader :deep(.el-upload:focus .el-upload-dragger),
+.upload-uploader :deep(.el-upload-dragger:hover) {
+  border-color: var(--cn-blue);
+}
+
+.upload-uploader :deep(.el-upload-dragger.is-dragover) {
+  background: var(--cn-blue-soft);
+  border-color: var(--cn-blue);
 }
 
 .upload-icon {
-  margin-bottom: 8px;
-  font-size: 44px;
-  color: var(--el-color-primary);
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+  color: var(--cn-blue);
+  background: var(--cn-blue-soft);
+  border-radius: var(--cn-r-md);
+}
+
+.upload-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .upload-text {
-  font-size: 14px;
-  color: var(--el-text-color-regular);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cn-ink);
 }
 
 .upload-text em {
   font-style: normal;
-  color: var(--el-color-primary);
+  color: var(--cn-blue);
 }
 
 .upload-hint {
-  margin-top: 6px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-3);
 }
 
-.upload-progress {
-  margin-top: 12px;
-}
-
-.card-header {
+/* ── 文件表格 ── */
+.list-block {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
 }
 
-.card-header-actions {
+.list-head {
   display: flex;
-  align-items: center;
+  flex: 0 0 auto;
   gap: 12px;
+  align-items: center;
+}
+
+.list-spacer {
+  flex: 1 1 auto;
 }
 
 .file-count {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  color: var(--cn-ink-3);
 }
 
 .load-error {
-  margin-bottom: 12px;
-}
-
-.table-wrap {
-  min-height: 120px;
+  flex: 0 0 auto;
 }
 
 .sort-hint {
-  margin: 0 0 10px;
+  flex: 0 0 auto;
+  margin: 0;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  line-height: 1.7;
+  color: var(--cn-ink-3);
+}
+
+/*
+ * The list is the only scrolling box of the page: it takes whatever height the
+ * header, the upload zone and the toolbar leave over. `overflow-x: hidden` keeps
+ * long file names from turning the table into a horizontally draggable area.
+ */
+.table-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.table-empty {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 8px 0;
+}
+
+.table-empty-text {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: var(--cn-ink-2);
 }
 
 .file-list {
+  flex: 0 0 auto;
   padding: 0;
   margin: 0;
-  overflow: hidden;
   list-style: none;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
 }
 
 .file-row {
@@ -597,20 +739,29 @@ onMounted(loadFiles)
   grid-template-columns: 96px minmax(140px, 1fr) minmax(260px, 360px) 150px;
   gap: 12px;
   align-items: center;
-  padding: 8px 12px;
+  padding: 9px 10px;
   background: var(--cn-surface);
-  border-top: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--cn-line);
   transition:
     background-color 0.15s ease,
     box-shadow 0.15s ease,
     opacity 0.15s ease;
 }
 
+.file-row:not(.file-row-header):hover {
+  background: var(--cn-row-hover);
+}
+
 .file-row-header {
-  font-size: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0 10px 8px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--el-text-color-secondary);
-  background: var(--el-fill-color-light);
+  letter-spacing: 0.06em;
+  color: var(--cn-ink-3);
+  background: var(--cn-surface);
   border-top: none;
 }
 
@@ -619,8 +770,8 @@ onMounted(loadFiles)
 }
 
 .file-row.is-drag-over {
-  background: var(--el-color-primary-light-9);
-  box-shadow: inset 0 2px 0 var(--el-color-primary);
+  background: var(--cn-blue-soft);
+  box-shadow: inset 0 2px 0 var(--cn-blue);
 }
 
 .file-row.is-reordering {
@@ -628,12 +779,12 @@ onMounted(loadFiles)
 }
 
 .file-drop-tail {
-  padding: 10px 12px;
+  padding: 10px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-3);
   text-align: center;
-  background: var(--el-fill-color-lighter);
-  border-top: 1px dashed var(--el-border-color);
+  background: var(--cn-surface-2);
+  border-top: 1px dashed var(--cn-line);
   transition:
     color 0.15s ease,
     background-color 0.15s ease;
@@ -641,8 +792,8 @@ onMounted(loadFiles)
 
 .file-drop-tail.is-drag-over {
   font-weight: 600;
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
+  color: var(--cn-blue);
+  background: var(--cn-blue-soft);
 }
 
 .col-handle {
@@ -659,22 +810,22 @@ onMounted(loadFiles)
   width: 22px;
   height: 24px;
   padding: 0;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-3);
   cursor: grab;
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--cn-r-sm);
 }
 
 .drag-handle:hover:not(:disabled),
 .order-button:hover:not(:disabled) {
-  color: var(--el-color-primary);
-  background: var(--el-fill-color-light);
+  color: var(--cn-blue);
+  background: var(--cn-surface-2);
 }
 
 .drag-handle:focus-visible,
 .order-button:focus-visible {
-  outline: 2px solid var(--el-color-primary);
+  outline: 2px solid var(--cn-blue);
   outline-offset: 1px;
 }
 
@@ -706,19 +857,18 @@ onMounted(loadFiles)
   gap: 12px;
   align-items: center;
   min-width: 0;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
+  font-size: 12.5px;
+  color: var(--cn-ink-2);
 }
 
 .col-type {
   min-width: 0;
 }
 
-.col-size {
-  font-variant-numeric: tabular-nums;
-}
-
+.col-size,
 .col-time {
+  font-family: var(--cn-mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -735,22 +885,100 @@ onMounted(loadFiles)
 
 .file-name-icon {
   flex: 0 0 auto;
-  color: var(--el-color-primary);
+  color: var(--cn-blue);
 }
 
 .file-name-text {
   overflow: hidden;
+  font-weight: 600;
+  color: var(--cn-ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.table-empty {
-  padding: 8px 0;
+.type-tag {
+  --el-tag-bg-color: var(--cn-surface-3);
+  --el-tag-border-color: transparent;
+  --el-tag-text-color: var(--cn-ink-2);
+  border-radius: var(--cn-r-pill);
 }
 
-.table-empty-text {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+/* ── 右侧栏：配额用量 / 允许格式 / 说明 ── */
+.files-side {
+  gap: 18px;
+  padding: 16px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--cn-ink-2);
+}
+
+.files-side h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cn-ink-3);
+}
+
+.side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-md);
+}
+
+.side-row {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.side-row b {
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.ext-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ext-chip {
+  padding: 2px 9px;
+  font-size: 11.5px;
+  color: var(--cn-ink-2);
+  white-space: nowrap;
+  background: var(--cn-surface-3);
+  border-radius: var(--cn-r-pill);
+}
+
+.side-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--cn-ink-3);
+}
+
+.side-empty + .side-empty {
+  margin-top: 6px;
+}
+
+.ext-list + .side-empty {
+  margin-top: 8px;
+}
+
+/* 窄屏：与笔记页、图谱页、搜索页、问答页一致直接隐藏侧栏，主区占满可用高度 */
+@media (max-width: 1180px) {
+  .files-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .files-side {
+    display: none;
+  }
 }
 
 @media (max-width: 860px) {
@@ -785,6 +1013,25 @@ onMounted(loadFiles)
 
   .col-actions {
     grid-area: actions;
+  }
+}
+
+@media (max-width: 640px) {
+  .files-head {
+    padding: 12px 14px 8px;
+  }
+
+  .files-body {
+    padding: 0 14px 14px;
+  }
+
+  .upload-uploader :deep(.el-upload) {
+    --el-upload-dragger-padding-vertical: 14px;
+    --el-upload-dragger-padding-horizontal: 14px;
+  }
+
+  .upload-uploader :deep(.el-upload-dragger) {
+    gap: 12px;
   }
 }
 </style>
