@@ -1,0 +1,158 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import ElementPlus, { ElMessage } from 'element-plus'
+import SearchView from '@/views/SearchView.vue'
+import type { RagSearchResponse, RagSearchResult } from '@/api/rag'
+
+const { searchNotes, push } = vi.hoisted(() => ({
+  searchNotes: vi.fn(),
+  push: vi.fn(),
+}))
+
+vi.mock('@/api/rag', () => ({ searchNotes }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+
+const results: RagSearchResult[] = [
+  { noteId: 'n1', title: '极限', heading: '定义', content: 'ε-δ 定义', score: 0.87 },
+  { noteId: 'n2', title: '积分', heading: null, content: '牛顿-莱布尼茨公式', score: 0.5 },
+]
+
+function mountView() {
+  return mount(SearchView, {
+    global: {
+      plugins: [ElementPlus],
+      stubs: {
+        AppLayout: { template: '<div><slot /></div>' },
+      },
+    },
+  })
+}
+
+function findButton(wrapper: ReturnType<typeof mountView>, label: string) {
+  const button = wrapper.findAll('button').find((item) => item.text().includes(label))
+  if (!button) throw new Error(`button ${label} not found`)
+  return button
+}
+
+function resultTitles(wrapper: ReturnType<typeof mountView>): string[] {
+  return wrapper.findAll('.result-title').map((title) => title.text())
+}
+
+describe('SearchView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    searchNotes.mockResolvedValue({ results })
+    vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('prompts for a keyword and refuses to search without one', async () => {
+    const warning = vi.mocked(ElMessage.warning)
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('输入问题或关键词，开始语义搜索')
+    expect(searchNotes).not.toHaveBeenCalled()
+
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+
+    expect(warning).toHaveBeenCalledWith('请输入搜索关键词')
+    expect(searchNotes).not.toHaveBeenCalled()
+  })
+
+  it('lists matching fragments with their score and result count', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.query-input input').setValue('  极限的定义  ')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+
+    expect(searchNotes).toHaveBeenCalledWith('极限的定义', 5)
+    expect(wrapper.text()).toContain('共 2 条结果')
+    expect(resultTitles(wrapper)).toEqual(['极限', '积分'])
+    expect(wrapper.text()).toContain('定义')
+    expect(wrapper.text()).toContain('ε-δ 定义')
+    expect(wrapper.text()).toContain('0.870')
+    expect(wrapper.text()).toContain('0.500')
+  })
+
+  it('tells the user when nothing matches', async () => {
+    searchNotes.mockResolvedValue({ results: [] })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.query-input input').setValue('不存在的关键词')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('没有找到相关笔记片段，换个说法试试')
+    expect(wrapper.text()).toContain('共 0 条结果')
+    expect(resultTitles(wrapper)).toEqual([])
+  })
+
+  it('shows why the search failed and searches again on retry', async () => {
+    searchNotes.mockRejectedValueOnce(new Error('向量服务不可用'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.query-input input').setValue('极限的定义')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('搜索失败：向量服务不可用')
+    expect(resultTitles(wrapper)).toEqual([])
+
+    await findButton(wrapper, '重试').trigger('click')
+    await flushPromises()
+
+    expect(searchNotes).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('搜索失败')
+    expect(resultTitles(wrapper)).toEqual(['极限', '积分'])
+  })
+
+  it('opens the note behind a result', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.query-input input').setValue('极限的定义')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+
+    const openButtons = wrapper.findAll('button').filter((item) => item.text().includes('打开笔记'))
+    expect(openButtons).toHaveLength(2)
+    await openButtons[1]!.trigger('click')
+
+    expect(push).toHaveBeenCalledWith({ name: 'home', query: { note: 'n2' } })
+  })
+
+  it('ignores a slow earlier search that finishes after a newer one', async () => {
+    let resolveFirst!: (value: RagSearchResponse) => void
+    searchNotes.mockImplementationOnce(
+      () =>
+        new Promise<RagSearchResponse>((resolve) => {
+          resolveFirst = resolve
+        }),
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    const input = wrapper.find('.query-input input')
+    await input.setValue('旧查询')
+    await input.trigger('keydown.enter')
+    await input.setValue('新查询')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+
+    expect(searchNotes).toHaveBeenCalledTimes(2)
+    expect(resultTitles(wrapper)).toEqual(['极限', '积分'])
+
+    resolveFirst({
+      results: [{ noteId: 'n9', title: '过期结果', heading: null, content: '旧', score: 0.1 }],
+    })
+    await flushPromises()
+
+    expect(resultTitles(wrapper)).toEqual(['极限', '积分'])
+    expect(wrapper.text()).not.toContain('过期结果')
+  })
+})
