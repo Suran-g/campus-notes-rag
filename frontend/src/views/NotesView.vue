@@ -3,7 +3,7 @@ import '@/utils/markdownConfig'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Menu } from '@element-plus/icons-vue'
+import { DArrowLeft, DArrowRight, Menu } from '@element-plus/icons-vue'
 import AppLayout from '@/components/AppLayout.vue'
 import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
@@ -32,6 +32,37 @@ const saving = ref(false)
 const editorDirty = ref(false)
 const explorerOpen = ref(false)
 const rag = ref<RagSettings | null>(null)
+
+const EXPLORER_KEY = 'campus_notes_explorer_collapsed'
+const SIDE_KEY = 'campus_notes_side_collapsed'
+const explorerCollapsed = ref(false)
+const sideCollapsed = ref(false)
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeFlag(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, value ? '1' : '0')
+  } catch {
+    // localStorage 不可用时只影响记忆，不影响功能
+  }
+}
+
+function toggleExplorer() {
+  explorerCollapsed.value = !explorerCollapsed.value
+  writeFlag(EXPLORER_KEY, explorerCollapsed.value)
+}
+
+function toggleSide() {
+  sideCollapsed.value = !sideCollapsed.value
+  writeFlag(SIDE_KEY, sideCollapsed.value)
+}
 
 const selectedNoteId = computed(() => notes.selectedNote?.noteId ?? null)
 
@@ -317,6 +348,8 @@ async function loadRag() {
 }
 
 onMounted(async () => {
+  explorerCollapsed.value = readFlag(EXPLORER_KEY)
+  sideCollapsed.value = readFlag(SIDE_KEY)
   await runNotesAction(async () => {
     await notes.loadWorkspace()
     // The graph deep-links here with ?note=<id>; honor it when the note is in
@@ -347,12 +380,40 @@ onBeforeUnmount(() => {
 
 <template>
   <AppLayout fluid>
-    <div class="notes-workspace">
-      <aside class="explorer-panel">
+    <div
+      class="notes-workspace"
+      :class="{ 'is-no-explorer': explorerCollapsed, 'is-no-side': sideCollapsed }"
+    >
+      <aside v-if="!explorerCollapsed" class="explorer-panel">
         <NoteExplorer v-bind="explorerProps" v-on="explorerListeners" />
       </aside>
 
       <section class="note-editor-panel">
+        <button
+          type="button"
+          class="col-toggle is-left"
+          :title="explorerCollapsed ? '展开笔记树' : '收起笔记树'"
+          :aria-label="explorerCollapsed ? '展开笔记树' : '收起笔记树'"
+          @click="toggleExplorer"
+        >
+          <el-icon>
+            <DArrowRight v-if="explorerCollapsed" />
+            <DArrowLeft v-else />
+          </el-icon>
+        </button>
+        <button
+          type="button"
+          class="col-toggle is-right"
+          :title="sideCollapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-label="sideCollapsed ? '展开侧栏' : '收起侧栏'"
+          @click="toggleSide"
+        >
+          <el-icon>
+            <DArrowLeft v-if="sideCollapsed" />
+            <DArrowRight v-else />
+          </el-icon>
+        </button>
+
         <div class="mobile-explorer-bar">
           <el-button size="small" :icon="Menu" @click="explorerOpen = true"> 笔记列表 </el-button>
           <span class="mobile-current-note">
@@ -372,7 +433,7 @@ onBeforeUnmount(() => {
         />
       </section>
 
-      <aside class="side-panel">
+      <aside v-if="!sideCollapsed" class="side-panel">
         <section>
           <h4>目录</h4>
           <ol v-if="toc.length" class="toc">
@@ -476,6 +537,18 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.notes-workspace.is-no-explorer {
+  grid-template-columns: minmax(0, 1fr) 268px;
+}
+
+.notes-workspace.is-no-side {
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+
+.notes-workspace.is-no-explorer.is-no-side {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .explorer-panel,
 .note-editor-panel,
 .side-panel {
@@ -490,7 +563,46 @@ onBeforeUnmount(() => {
 }
 
 .note-editor-panel {
+  position: relative;
   border: 1px solid var(--cn-line);
+}
+
+/* ── 两栏折叠开关：贴在编辑卡片的左右边缘 ── */
+.col-toggle {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 36px;
+  padding: 0;
+  color: var(--cn-ink-3);
+  cursor: pointer;
+  background: var(--cn-surface);
+  border: 1px solid var(--cn-line);
+  transform: translateY(-50%);
+}
+
+.col-toggle:hover {
+  color: var(--cn-blue);
+  border-color: #dfe4ee;
+}
+
+.col-toggle :deep(.el-icon) {
+  font-size: 10px;
+}
+
+.col-toggle.is-left {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+.col-toggle.is-right {
+  right: 0;
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
 }
 
 .mobile-explorer-bar {

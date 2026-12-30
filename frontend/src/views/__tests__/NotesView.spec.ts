@@ -714,3 +714,128 @@ describe('NotesView breadcrumb trail', () => {
     expect(workspace.trail).toEqual([])
   })
 })
+
+describe('NotesView column collapse', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    localStorage.clear()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('collapses and re-expands the explorer column from the left edge toggle', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(true)
+    expect(wrapper.find('.col-toggle.is-left').attributes('title')).toBe('收起笔记树')
+    expect(wrapper.find('.col-toggle.is-left').attributes('aria-label')).toBe('收起笔记树')
+
+    await wrapper.find('.col-toggle.is-left').trigger('click')
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(false)
+    expect(wrapper.find('.notes-workspace').classes()).toContain('is-no-explorer')
+    expect(wrapper.find('.col-toggle.is-left').attributes('title')).toBe('展开笔记树')
+    expect(wrapper.find('.col-toggle.is-left').attributes('aria-label')).toBe('展开笔记树')
+    expect(localStorage.getItem('campus_notes_explorer_collapsed')).toBe('1')
+
+    await wrapper.find('.col-toggle.is-left').trigger('click')
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(true)
+    expect(wrapper.find('.notes-workspace').classes()).not.toContain('is-no-explorer')
+    expect(localStorage.getItem('campus_notes_explorer_collapsed')).toBe('0')
+  })
+
+  it('collapses and re-expands the side column from the right edge toggle', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.side-panel').exists()).toBe(true)
+    expect(wrapper.find('.col-toggle.is-right').attributes('aria-label')).toBe('收起侧栏')
+
+    await wrapper.find('.col-toggle.is-right').trigger('click')
+
+    expect(wrapper.find('.side-panel').exists()).toBe(false)
+    expect(wrapper.find('.notes-workspace').classes()).toContain('is-no-side')
+    expect(wrapper.find('.col-toggle.is-right').attributes('aria-label')).toBe('展开侧栏')
+    expect(localStorage.getItem('campus_notes_side_collapsed')).toBe('1')
+
+    await wrapper.find('.col-toggle.is-right').trigger('click')
+
+    expect(wrapper.find('.side-panel').exists()).toBe(true)
+    expect(wrapper.find('.notes-workspace').classes()).not.toContain('is-no-side')
+    expect(localStorage.getItem('campus_notes_side_collapsed')).toBe('0')
+  })
+
+  it('collapses each column independently', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.col-toggle.is-left').trigger('click')
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(false)
+    expect(wrapper.find('.side-panel').exists()).toBe(true)
+    expect(wrapper.find('.notes-workspace').classes()).not.toContain('is-no-side')
+
+    await wrapper.find('.col-toggle.is-right').trigger('click')
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(false)
+    expect(wrapper.find('.side-panel').exists()).toBe(false)
+    expect(wrapper.find('.notes-workspace').classes()).toEqual(
+      expect.arrayContaining(['is-no-explorer', 'is-no-side']),
+    )
+  })
+
+  it('restores the collapsed columns from localStorage on mount', async () => {
+    localStorage.setItem('campus_notes_explorer_collapsed', '1')
+    localStorage.setItem('campus_notes_side_collapsed', '1')
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(false)
+    expect(wrapper.find('.side-panel').exists()).toBe(false)
+    expect(wrapper.find('.notes-workspace').classes()).toEqual(
+      expect.arrayContaining(['is-no-explorer', 'is-no-side']),
+    )
+  })
+
+  it('still collapses both columns when localStorage is unavailable', async () => {
+    const originalGetItem = Storage.prototype.getItem
+    const originalSetItem = Storage.prototype.setItem
+    const collapsedKeys = ['campus_notes_explorer_collapsed', 'campus_notes_side_collapsed']
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+    ) {
+      if (collapsedKeys.includes(key)) throw new Error('localStorage unavailable')
+      return originalGetItem.call(this, key)
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (collapsedKeys.includes(key)) throw new Error('localStorage unavailable')
+      originalSetItem.call(this, key, value)
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(true)
+    expect(wrapper.find('.side-panel').exists()).toBe(true)
+
+    await wrapper.find('.col-toggle.is-left').trigger('click')
+    await wrapper.find('.col-toggle.is-right').trigger('click')
+
+    expect(wrapper.find('.explorer-panel').exists()).toBe(false)
+    expect(wrapper.find('.side-panel').exists()).toBe(false)
+  })
+})

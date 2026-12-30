@@ -228,6 +228,31 @@ describe('NoteExplorer', () => {
     expect(wrapper.emitted('create-tag')).toHaveLength(1)
   })
 
+  it('keeps every action button identifiable when its text collapses to an icon', () => {
+    const wrapper = mountExplorer()
+    const buttons = wrapper.findAll('.action-row .act')
+
+    expect(buttons.map((button) => button.attributes('aria-label'))).toEqual([
+      '新建笔记',
+      '新建文件夹',
+      '新建标签',
+    ])
+    for (const button of buttons) {
+      // The visible label is hidden in a narrow column, so title and aria-label
+      // are the only things left to name the icon button.
+      expect(button.attributes('title')).toBe(button.attributes('aria-label'))
+      expect(button.find('.act-text').exists()).toBe(true)
+      expect(button.find('.el-icon').exists()).toBe(true)
+    }
+  })
+
+  it('keeps the search box in its own section outside the wrapping action row', () => {
+    const wrapper = mountExplorer()
+
+    expect(wrapper.find('.search-section input').exists()).toBe(true)
+    expect(wrapper.find('.action-row input').exists()).toBe(false)
+  })
+
   it('emits select-tag when a tag is clicked and highlights the selected tag', async () => {
     const wrapper = mountExplorer({ selectedTagId: 't2' })
     const tagElements = wrapper.findAll('.explorer-tag')

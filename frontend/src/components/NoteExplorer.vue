@@ -215,6 +215,7 @@ function handleClearFilters() {
   min-height: 0;
   padding: 12px;
   background: var(--cn-surface);
+  container-type: inline-size;
 }
 
 .search-section {
@@ -235,6 +236,7 @@ function handleClearFilters() {
   font-size: 12px;
 }
 
+/* ── 自适应按钮组：宽度不够时收成纯图标，再窄则换行 ── */
 .action-row {
   display: flex;
   flex-wrap: wrap;
@@ -273,6 +275,20 @@ function handleClearFilters() {
 
 .act-primary:hover {
   color: var(--cn-surface);
+}
+
+@container (max-width: 250px) {
+  .act-text {
+    display: none;
+  }
+
+  .act {
+    padding: 0 9px;
+  }
+
+  .act-primary {
+    flex: 0 0 auto;
+  }
 }
 
 .tree-section {
