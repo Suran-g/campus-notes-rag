@@ -15,6 +15,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import { workspace } from '@/state/workspace'
+import CommandPalette from '@/components/CommandPalette.vue'
 
 defineProps<{ fluid?: boolean }>()
 
@@ -39,7 +40,6 @@ const notes = useNotesStore()
 const route = useRoute()
 const router = useRouter()
 const drawerOpen = ref(false)
-// 命令面板本体由 #91 提供，这里只保留入口按钮与 ⌘K / Ctrl+K 快捷键。
 const paletteOpen = ref(false)
 const initialized = ref(false)
 
@@ -189,6 +189,8 @@ onBeforeUnmount(() => {
       <span class="status-spacer"></span>
       <span>⌘K 命令 · ⌘S 保存</span>
     </footer>
+
+    <CommandPalette v-model="paletteOpen" />
 
     <el-drawer v-model="drawerOpen" direction="ltr" size="280px" title="导航" class="nav-drawer">
       <nav class="drawer-nav" aria-label="移动端导航">
