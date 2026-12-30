@@ -8,6 +8,7 @@ import AppLayout from '@/components/AppLayout.vue'
 import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
 import { useNotesStore } from '@/stores/notes'
+import { getRagSettings, type RagSettings } from '@/api/rag'
 import { workspace } from '@/state/workspace'
 import { toErrorMessage } from '@/utils/errors'
 import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
@@ -30,17 +31,9 @@ const route = useRoute()
 const saving = ref(false)
 const editorDirty = ref(false)
 const explorerOpen = ref(false)
+const rag = ref<RagSettings | null>(null)
 
 const selectedNoteId = computed(() => notes.selectedNote?.noteId ?? null)
-
-// 状态栏（AppLayout）读取 workspace.dirty，这里把编辑器的脏标记同步过去。
-watch(editorDirty, (dirty) => {
-  workspace.dirty = dirty
-})
-
-onBeforeUnmount(() => {
-  workspace.dirty = false
-})
 
 async function runNotesAction(action: () => Promise<unknown>) {
   try {
@@ -251,6 +244,78 @@ const explorerListeners = {
   'create-tag': handleCreateTag,
 }
 
+/* ── 外壳联动：面包屑与脏标记 ── */
+
+function folderPath(folderId: string | null): string[] {
+  const names: string[] = []
+  let current = notes.folders.find((folder) => folder.folderId === folderId) ?? null
+  let guard = 0
+  while (current && guard < 20) {
+    names.unshift(current.name)
+    const parentId = current.parentId
+    current = parentId
+      ? (notes.folders.find((folder) => folder.folderId === parentId) ?? null)
+      : null
+    guard += 1
+  }
+  return names
+}
+
+// 面包屑（AppLayout）读取 workspace.trail，这里填入文件夹路径与笔记标题。
+watch(
+  () => [notes.selectedNote?.noteId, notes.selectedNote?.title, notes.folders.length],
+  () => {
+    const note = notes.selectedNote
+    workspace.trail = note ? [...folderPath(note.folderId), note.title] : []
+  },
+  { immediate: true },
+)
+
+// 状态栏（AppLayout）读取 workspace.dirty，这里把编辑器的脏标记同步过去。
+watch(editorDirty, (dirty) => {
+  workspace.dirty = dirty
+})
+
+/* ── 右侧栏：目录 / 双链 / 索引状态 ── */
+
+const toc = computed(() => {
+  const markdown = notes.selectedNote?.contentMd ?? ''
+  return markdown
+    .split('\n')
+    .map((line) => {
+      const match = /^(#{1,3})\s+(.+)$/.exec(line.trim())
+      if (!match) return null
+      const level = (match[1] ?? '').length
+      const text = (match[2] ?? '').trim()
+      return { level, text }
+    })
+    .filter((item): item is { level: number; text: string } => !!item && item.text.length > 0)
+})
+
+function scrollToHeading(text: string) {
+  const root = document.querySelector('.note-editor-panel')
+  if (!root) return
+  for (const element of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+    if (element.textContent?.trim() === text) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+  }
+}
+
+function percent(value: number, total: number): number {
+  return total > 0 ? Math.round((value / total) * 100) : 0
+}
+
+// 索引状态只读：失败时侧栏不显示该区块，不影响笔记编辑。
+async function loadRag() {
+  try {
+    rag.value = await getRagSettings()
+  } catch {
+    rag.value = null
+  }
+}
+
 onMounted(async () => {
   await runNotesAction(async () => {
     await notes.loadWorkspace()
@@ -271,6 +336,12 @@ onMounted(async () => {
       await notes.openNote(first.noteId)
     }
   })
+  await loadRag()
+})
+
+onBeforeUnmount(() => {
+  workspace.trail = []
+  workspace.dirty = false
 })
 </script>
 
@@ -300,6 +371,87 @@ onMounted(async () => {
           @dirty-change="editorDirty = $event"
         />
       </section>
+
+      <aside class="side-panel">
+        <section>
+          <h4>目录</h4>
+          <ol v-if="toc.length" class="toc">
+            <li
+              v-for="(item, index) in toc"
+              :key="`${item.text}-${index}`"
+              :style="{ paddingLeft: `${(item.level - 1) * 12}px` }"
+              @click="scrollToHeading(item.text)"
+            >
+              {{ item.text }}
+            </li>
+          </ol>
+          <p v-else class="side-empty">这篇笔记还没有小标题</p>
+        </section>
+
+        <section v-if="notes.selectedNote">
+          <h4>双链</h4>
+          <div class="side-links">
+            <span class="side-link-label">出链</span>
+            <button
+              v-for="link in notes.selectedNote.outgoingLinks"
+              :key="`out-${link.noteId}`"
+              type="button"
+              class="side-link"
+              @click="handleSelectNote(link.noteId)"
+            >
+              {{ link.title }}
+            </button>
+            <span v-if="!notes.selectedNote.outgoingLinks.length" class="side-empty">暂无出链</span>
+          </div>
+          <div class="side-links">
+            <span class="side-link-label">反链</span>
+            <button
+              v-for="link in notes.selectedNote.backlinks"
+              :key="`back-${link.noteId}`"
+              type="button"
+              class="side-link"
+              @click="handleSelectNote(link.noteId)"
+            >
+              {{ link.title }}
+            </button>
+            <span v-if="!notes.selectedNote.backlinks.length" class="side-empty">暂无反链</span>
+          </div>
+        </section>
+
+        <section v-if="rag">
+          <h4>索引状态</h4>
+          <div class="goal">
+            <div class="goal-head">
+              <span>已索引</span><b>{{ rag.indexedNotes }} / {{ rag.totalNotes }}</b>
+            </div>
+            <div class="track">
+              <i :style="{ width: `${percent(rag.indexedNotes, rag.totalNotes)}%` }"></i>
+            </div>
+          </div>
+          <div class="goal">
+            <div class="goal-head">
+              <span>待处理</span><b>{{ rag.pendingNotes }}</b>
+            </div>
+            <div class="track">
+              <i
+                class="is-amber"
+                :style="{ width: `${percent(rag.pendingNotes, rag.totalNotes)}%` }"
+              ></i>
+            </div>
+          </div>
+          <div class="goal">
+            <div class="goal-head">
+              <span>失败</span><b>{{ rag.failedNotes }}</b>
+            </div>
+            <div class="track">
+              <i
+                class="is-red"
+                :style="{ width: `${percent(rag.failedNotes, rag.totalNotes)}%` }"
+              ></i>
+            </div>
+          </div>
+        </section>
+      </aside>
     </div>
 
     <el-drawer
@@ -316,27 +468,29 @@ onMounted(async () => {
 
 <style scoped>
 .notes-workspace {
-  display: flex;
+  display: grid;
   flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--cn-canvas);
-}
-
-.explorer-panel {
-  flex: 0 0 300px;
-  width: 300px;
+  grid-template-columns: 300px minmax(0, 1fr) 268px;
+  gap: 8px;
   min-height: 0;
   overflow: hidden;
 }
 
-.note-editor-panel {
+.explorer-panel,
+.note-editor-panel,
+.side-panel {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: var(--cn-surface);
+  border-radius: var(--cn-r-lg);
+  box-shadow: var(--cn-shadow);
+}
+
+.note-editor-panel {
+  border: 1px solid var(--cn-line);
 }
 
 .mobile-explorer-bar {
@@ -346,23 +500,145 @@ onMounted(async () => {
   align-items: center;
   min-width: 0;
   padding: 8px 12px;
-  background: var(--cn-surface);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--cn-line);
 }
 
 .mobile-current-note {
   overflow: hidden;
   font-size: 13px;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-2);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── 右侧栏 ── */
+.side-panel {
+  gap: 18px;
+  padding: 16px;
+  font-size: 12px;
+  color: var(--cn-ink-2);
+}
+
+.side-panel h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cn-ink-3);
+}
+
+.toc {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.toc li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.toc li:hover {
+  color: var(--cn-blue);
+}
+
+.side-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cn-ink-3);
+}
+
+.side-links {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+
+.side-link-label {
+  font-size: 11px;
+  color: var(--cn-ink-3);
+}
+
+.side-link {
+  padding: 0;
+  font-size: 12px;
+  color: var(--cn-purple);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cn-purple) 35%, transparent);
+}
+
+.side-link:hover {
+  color: var(--cn-blue);
+  border-bottom-color: var(--cn-blue);
+}
+
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.goal-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.goal-head b {
+  color: var(--cn-ink);
+}
+
+.track {
+  height: 7px;
+  overflow: hidden;
+  background: var(--cn-surface-3);
+  border-radius: var(--cn-r-pill);
+}
+
+.track i {
+  display: block;
+  height: 100%;
+  background: var(--cn-blue);
+  border-radius: var(--cn-r-pill);
+}
+
+.track i.is-amber {
+  background: var(--cn-amber);
+}
+
+.track i.is-red {
+  background: var(--cn-red);
 }
 
 .explorer-drawer :deep(.el-drawer__body) {
   padding: 0;
 }
 
+@media (max-width: 1180px) {
+  .notes-workspace {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+
+  .side-panel {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
+  .notes-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .explorer-panel {
     display: none;
   }

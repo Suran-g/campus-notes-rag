@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MdEditor, MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { sanitizeHtml } from '@/utils/markdown'
@@ -85,19 +85,6 @@ const dirty = computed(() => {
 
 watch(dirty, (value) => emit('dirty-change', value))
 
-const indexStatusType = computed<'success' | 'warning' | 'danger' | 'info'>(() => {
-  switch (props.note?.indexStatus) {
-    case 'INDEXED':
-      return 'success'
-    case 'PROCESSING':
-      return 'warning'
-    case 'FAILED':
-      return 'danger'
-    default:
-      return 'info'
-  }
-})
-
 function handleSave() {
   const note = props.note
   if (!note || !canSave.value) return
@@ -123,6 +110,16 @@ function handleEditorClick(event: MouseEvent) {
   const title = target.getAttribute('data-wiki-title')?.trim()
   if (title) emit('open-wiki', title)
 }
+
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    handleSave()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', handleGlobalKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', handleGlobalKeydown))
 </script>
 
 <template>
@@ -166,73 +163,31 @@ function handleEditorClick(event: MouseEvent) {
             <el-option v-for="tag in tags" :key="tag.tagId" :label="tag.name" :value="tag.tagId" />
           </el-select>
 
+          <span class="toolbar-spacer"></span>
+
           <div class="editor-actions">
+            <div class="editor-mode" role="group" aria-label="Markdown 视图模式">
+              <button type="button" :class="{ 'is-on': mode === 'split' }" @click="mode = 'split'">
+                分栏
+              </button>
+              <button type="button" :class="{ 'is-on': mode === 'edit' }" @click="mode = 'edit'">
+                编辑
+              </button>
+              <button
+                type="button"
+                :class="{ 'is-on': mode === 'preview' }"
+                @click="mode = 'preview'"
+              >
+                预览
+              </button>
+            </div>
+
             <el-button type="primary" :disabled="!canSave" :loading="saving" @click="handleSave">
               保存
             </el-button>
             <el-button type="danger" plain :disabled="!canDelete" @click="handleDelete">
               删除
             </el-button>
-          </div>
-        </div>
-
-        <div class="editor-status">
-          <el-button-group class="editor-mode" role="group" aria-label="Markdown 视图模式">
-            <el-button
-              size="small"
-              :type="mode === 'split' ? 'primary' : 'default'"
-              @click="mode = 'split'"
-            >
-              分栏
-            </el-button>
-            <el-button
-              size="small"
-              :type="mode === 'edit' ? 'primary' : 'default'"
-              @click="mode = 'edit'"
-            >
-              编辑
-            </el-button>
-            <el-button
-              size="small"
-              :type="mode === 'preview' ? 'primary' : 'default'"
-              @click="mode = 'preview'"
-            >
-              预览
-            </el-button>
-          </el-button-group>
-          <el-tag v-if="dirty" size="small" type="warning">未保存</el-tag>
-          <el-tag size="small" type="info">v{{ note.version }}</el-tag>
-          <el-tag size="small" :type="indexStatusType">{{ note.indexStatus }}</el-tag>
-        </div>
-
-        <div
-          v-if="note.outgoingLinks.length || note.backlinks.length"
-          class="editor-links"
-        >
-          <div v-if="note.outgoingLinks.length" class="editor-link-group">
-            <span class="editor-link-label">出链</span>
-            <el-tag
-              v-for="link in note.outgoingLinks"
-              :key="link.noteId"
-              size="small"
-              class="editor-link"
-              @click="emit('open-note', link.noteId)"
-            >
-              {{ link.title }}
-            </el-tag>
-          </div>
-          <div v-if="note.backlinks.length" class="editor-link-group">
-            <span class="editor-link-label">反链</span>
-            <el-tag
-              v-for="link in note.backlinks"
-              :key="link.noteId"
-              size="small"
-              type="info"
-              class="editor-link"
-              @click="emit('open-note', link.noteId)"
-            >
-              {{ link.title }}
-            </el-tag>
           </div>
         </div>
       </header>
@@ -284,12 +239,22 @@ function handleEditorClick(event: MouseEvent) {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--cn-line);
 }
 
-.title-input {
-  width: 100%;
+.title-input :deep(.el-input__wrapper) {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.title-input :deep(.el-input__inner) {
+  height: 30px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--cn-ink);
 }
 
 .editor-toolbar {
@@ -300,59 +265,56 @@ function handleEditorClick(event: MouseEvent) {
 }
 
 .folder-select {
-  width: 180px;
+  width: 150px;
 }
 
 .tag-select {
-  min-width: 180px;
-  flex: 0 1 280px;
+  flex: 0 1 180px;
+  min-width: 140px;
 }
 
+.toolbar-spacer {
+  flex: 1;
+}
+
+/* 模式切换 + 保存 + 删除 作为一组，换行时整组一起走 */
 .editor-actions {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
   margin-left: auto;
 }
 
-.editor-status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
 .editor-mode {
-  margin-right: auto;
+  display: inline-flex;
+  padding: 3px;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-pill);
 }
 
-.editor-links {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 2px;
-}
-
-.editor-link-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.editor-link-label {
+.editor-mode button {
+  height: 26px;
+  padding: 0 11px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-2);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--cn-r-pill);
 }
 
-.editor-link {
-  cursor: pointer;
+.editor-mode button.is-on {
+  font-weight: 600;
+  color: var(--cn-blue);
+  background: var(--cn-surface);
+  box-shadow: var(--cn-shadow);
 }
 
 .editor-body {
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px 16px 16px;
+  padding: 14px 18px 16px;
 }
 
 .markdown-editor {
@@ -399,14 +361,14 @@ function handleEditorClick(event: MouseEvent) {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-2);
 }
 
 .empty-title {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: var(--el-text-color-primary);
+  color: var(--cn-ink);
 }
 
 .empty-hint {

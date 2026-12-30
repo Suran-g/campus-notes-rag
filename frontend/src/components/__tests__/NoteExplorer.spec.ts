@@ -77,12 +77,6 @@ function findTreeNode(wrapper: ReturnType<typeof mountExplorer>, label: string) 
   return node
 }
 
-function findButtonByText(wrapper: ReturnType<typeof mountExplorer>, text: string) {
-  const button = wrapper.findAll('button').find((item) => item.text().includes(text))
-  if (!button) throw new Error(`button ${text} not found`)
-  return button
-}
-
 function searchInputValue(wrapper: ReturnType<typeof mountExplorer>) {
   return (wrapper.find('input').element as HTMLInputElement).value
 }
@@ -197,15 +191,6 @@ describe('NoteExplorer', () => {
     expect(wrapper.emitted('search')).toBeUndefined()
   })
 
-  it('emits search when the search button is clicked', async () => {
-    const wrapper = mountExplorer()
-
-    await wrapper.find('input').setValue('积分')
-    await wrapper.find('.search-button').trigger('click')
-
-    expect(wrapper.emitted('search')).toEqual([['积分']])
-  })
-
   it('emits search with an empty keyword when the input is cleared', async () => {
     const wrapper = mountExplorer({ keyword: '极限' })
 
@@ -234,8 +219,8 @@ describe('NoteExplorer', () => {
   it('emits new-note, create-folder and create-tag from their buttons', async () => {
     const wrapper = mountExplorer()
 
-    await findButtonByText(wrapper, '新建笔记').trigger('click')
-    await findButtonByText(wrapper, '新建文件夹').trigger('click')
+    await wrapper.find('button[aria-label="新建笔记"]').trigger('click')
+    await wrapper.find('button[aria-label="新建文件夹"]').trigger('click')
     await wrapper.find('button[aria-label="新建标签"]').trigger('click')
 
     expect(wrapper.emitted('new-note')).toHaveLength(1)

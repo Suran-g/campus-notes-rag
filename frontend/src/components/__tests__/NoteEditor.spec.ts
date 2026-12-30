@@ -1,5 +1,5 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus, { ElSelect } from 'element-plus'
 import NoteEditor from '@/components/NoteEditor.vue'
 import { sanitizeHtml } from '@/utils/markdown'
@@ -106,8 +106,12 @@ function lastDirtyChange(wrapper: ReturnType<typeof mountEditor>) {
   return events[events.length - 1]
 }
 
+// Every editor registers a window keydown listener, so wrappers must be torn
+// down between tests or a later test would see ⌘S handled by an old editor.
+enableAutoUnmount(afterEach)
+
 describe('NoteEditor', () => {
-  it('renders the note title, content, folder, tags and status', () => {
+  it('renders the note title, content, folder and tags', () => {
     const wrapper = mountEditor()
     const titleInput = wrapper.find('.title-input input')
     const editor = wrapper.findComponent({ name: 'MdEditor' })
@@ -123,8 +127,6 @@ describe('NoteEditor', () => {
     expect(tagSelect.props('modelValue')).toEqual(['t1'])
     expect(tagSelect.props('multiple')).toBe(true)
     expect(folderSelect.props('clearable')).toBe(true)
-    expect(wrapper.text()).toContain('v3')
-    expect(wrapper.text()).toContain('PENDING')
   })
 
   it('switches between split, edit and preview modes', async () => {
@@ -256,23 +258,18 @@ describe('NoteEditor', () => {
     expect(wrapper.findComponent({ name: 'MdEditor' }).props('modelValue')).toBe('# 积分')
     expect(folderSelect.props('modelValue')).toBeNull()
     expect(tagSelect.props('modelValue')).toEqual(['t2'])
-    expect(wrapper.text()).toContain('v7')
-    expect(wrapper.text()).toContain('INDEXED')
   })
 
   it('reports dirty when the title diverges from the note and clean when reverted', async () => {
     const wrapper = mountEditor()
-    expect(wrapper.text()).not.toContain('未保存')
 
     await wrapper.find('.title-input input').setValue('极限 2')
 
     expect(lastDirtyChange(wrapper)).toEqual([true])
-    expect(wrapper.text()).toContain('未保存')
 
     await wrapper.find('.title-input input').setValue('极限')
 
     expect(lastDirtyChange(wrapper)).toEqual([false])
-    expect(wrapper.text()).not.toContain('未保存')
   })
 
   it('reports dirty when the content changes', async () => {
@@ -338,7 +335,73 @@ describe('NoteEditor', () => {
     await wrapper.setProps({ note: other })
 
     expect(lastDirtyChange(wrapper)).toEqual([false])
+  })
+
+  it('keeps the mode switch, save and delete in one action group', () => {
+    const wrapper = mountEditor()
+    const actions = wrapper.find('.editor-actions')
+
+    expect(actions.findAll('.editor-mode button').map((button) => button.text())).toEqual([
+      '分栏',
+      '编辑',
+      '预览',
+    ])
+    expect(actions.findAll('button').some((button) => button.text() === '保存')).toBe(true)
+    expect(actions.findAll('button').some((button) => button.text() === '删除')).toBe(true)
+  })
+
+  it('leaves the note status and links to the shell status bar and the side panel', () => {
+    const wrapper = mountEditor({
+      note: {
+        ...note,
+        outgoingLinks: [{ noteId: 'n2', title: '积分' }],
+        backlinks: [{ noteId: 'n3', title: '导数' }],
+      },
+    })
+
+    expect(wrapper.text()).not.toContain('出链')
+    expect(wrapper.text()).not.toContain('反链')
+    expect(wrapper.text()).not.toContain('积分')
+    expect(wrapper.text()).not.toContain('导数')
     expect(wrapper.text()).not.toContain('未保存')
+    expect(wrapper.text()).not.toContain('PENDING')
+  })
+
+  it('saves with ⌘S and Ctrl+S but not with a plain s', async () => {
+    const wrapper = mountEditor()
+    await wrapper.find('.title-input input').setValue('极限 2')
+
+    const plain = new KeyboardEvent('keydown', { key: 's', cancelable: true })
+    window.dispatchEvent(plain)
+    expect(plain.defaultPrevented).toBe(false)
+    expect(wrapper.emitted('save')).toBeUndefined()
+
+    const meta = new KeyboardEvent('keydown', { key: 's', metaKey: true, cancelable: true })
+    window.dispatchEvent(meta)
+    expect(meta.defaultPrevented).toBe(true)
+
+    const ctrl = new KeyboardEvent('keydown', { key: 'S', ctrlKey: true, cancelable: true })
+    window.dispatchEvent(ctrl)
+    expect(ctrl.defaultPrevented).toBe(true)
+
+    const payload = {
+      title: '极限 2',
+      contentMd: '# 极限',
+      folderId: 'f1',
+      tagIds: ['t1'],
+      version: 3,
+    }
+    expect(wrapper.emitted('save')).toEqual([[payload], [payload]])
+  })
+
+  it('stops handling ⌘S once the editor is unmounted', () => {
+    const wrapper = mountEditor()
+    wrapper.unmount()
+
+    const event = new KeyboardEvent('keydown', { key: 's', metaKey: true, cancelable: true })
+    window.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it('disables the title, folder, tags and markdown editor while saving', () => {

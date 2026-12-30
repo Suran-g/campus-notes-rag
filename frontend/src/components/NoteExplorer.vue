@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Document, Folder, Plus, Search } from '@element-plus/icons-vue'
+import { Document, Folder, Plus, PriceTag } from '@element-plus/icons-vue'
 import type { Folder as FolderRecord, NoteSummary, Tag } from '@/api/notes'
 import { buildNoteTree, type NoteTreeNode } from '@/utils/noteTree'
 
@@ -93,17 +93,14 @@ function handleClearFilters() {
 <template>
   <aside class="note-explorer">
     <div class="search-section">
-      <div class="search-row">
-        <el-input
-          v-model="searchKeyword"
-          class="search-input"
-          placeholder="搜索笔记"
-          clearable
-          @keydown.enter="handleSearchKeydown"
-          @clear="handleClear"
-        />
-        <el-button class="search-button" :icon="Search" @click="handleSearch">搜索</el-button>
-      </div>
+      <el-input
+        v-model="searchKeyword"
+        class="search-input"
+        placeholder="搜索笔记"
+        clearable
+        @keydown.enter="handleSearchKeydown"
+        @clear="handleClear"
+      />
       <el-button
         v-if="showClearFilters"
         class="clear-filters-link"
@@ -116,12 +113,36 @@ function handleClearFilters() {
     </div>
 
     <div class="action-row">
-      <el-button class="new-note-button" type="primary" :icon="Plus" @click="emit('new-note')">
-        新建笔记
-      </el-button>
-      <el-button class="new-folder-button" :icon="Plus" @click="emit('create-folder')">
-        新建文件夹
-      </el-button>
+      <button
+        type="button"
+        class="act act-primary"
+        title="新建笔记"
+        aria-label="新建笔记"
+        @click="emit('new-note')"
+      >
+        <el-icon><Plus /></el-icon>
+        <span class="act-text">新建笔记</span>
+      </button>
+      <button
+        type="button"
+        class="act"
+        title="新建文件夹"
+        aria-label="新建文件夹"
+        @click="emit('create-folder')"
+      >
+        <el-icon><Folder /></el-icon>
+        <span class="act-text">文件夹</span>
+      </button>
+      <button
+        type="button"
+        class="act"
+        title="新建标签"
+        aria-label="新建标签"
+        @click="emit('create-tag')"
+      >
+        <el-icon><PriceTag /></el-icon>
+        <span class="act-text">标签</span>
+      </button>
     </div>
 
     <section class="tree-section">
@@ -163,18 +184,7 @@ function handleClearFilters() {
     </section>
 
     <footer class="tag-section">
-      <div class="tag-header">
-        <span class="tag-title">标签</span>
-        <el-button
-          class="add-tag-button"
-          size="small"
-          circle
-          aria-label="新建标签"
-          @click="emit('create-tag')"
-        >
-          ＋
-        </el-button>
-      </div>
+      <span class="tag-title">标签</span>
       <div class="tag-list">
         <el-tag
           v-for="tag in tags"
@@ -198,48 +208,71 @@ function handleClearFilters() {
 .note-explorer {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
   min-height: 0;
+  padding: 12px;
   background: var(--cn-surface);
-  border-right: 1px solid var(--el-border-color-lighter);
 }
 
 .search-section {
-  padding: 16px 12px 0;
-}
-
-.search-row {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.search-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.search-button {
-  flex: 0 0 auto;
+.search-input :deep(.el-input__wrapper) {
+  height: 34px;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-md);
+  box-shadow: 0 0 0 1px var(--cn-line) inset;
 }
 
 .clear-filters-link {
-  margin-top: 4px;
+  align-self: flex-start;
+  font-size: 12px;
 }
 
 .action-row {
   display: flex;
-  gap: 8px;
-  padding: 12px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.new-note-button {
-  flex: 1;
+.act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--cn-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--cn-surface-2);
+  border: 1px solid var(--cn-line);
+  border-radius: var(--cn-r-md);
 }
 
-.new-folder-button {
-  flex: 0 0 auto;
+.act:hover {
+  color: var(--cn-ink);
+  border-color: color-mix(in srgb, var(--cn-ink-3) 35%, var(--cn-surface));
+}
+
+.act-primary {
+  flex: 1 1 auto;
+  font-weight: 600;
+  color: var(--cn-surface);
+  background: var(--cn-blue);
+  border-color: var(--cn-blue);
+  box-shadow: 0 10px 20px -12px color-mix(in srgb, var(--cn-blue) 95%, transparent);
+}
+
+.act-primary:hover {
+  color: var(--cn-surface);
 }
 
 .tree-section {
@@ -255,121 +288,122 @@ function handleClearFilters() {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 7px 8px;
   font: inherit;
-  font-size: 13px;
-  color: var(--el-text-color-primary);
+  font-size: 12.5px;
+  color: var(--cn-ink-2);
   text-align: left;
   cursor: pointer;
   background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border: 0;
+  border-radius: var(--cn-r-sm);
 }
 
 .all-notes-row:hover {
-  background: var(--el-fill-color-light);
+  background: var(--cn-surface-2);
 }
 
 .all-notes-row.is-active {
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
   font-weight: 600;
+  color: var(--cn-ink);
+  background: var(--cn-blue-soft);
 }
 
 .note-count {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+  font-size: 11.5px;
+  color: var(--cn-ink-3);
 }
 
 .tree-container {
   position: relative;
   flex: 1;
   min-height: 0;
+  padding: 4px 0;
   overflow: auto;
-  padding: 8px;
 }
 
 .note-tree :deep(.el-tree-node__content) {
   height: 30px;
-  border-radius: 4px;
+  border-radius: var(--cn-r-sm);
+}
+
+.note-tree :deep(.el-tree-node__content:hover) {
+  background: var(--cn-surface-2);
+}
+
+/* 选中行：整行圆角浅底（含左侧缩进区域），文字保持深色 */
+.note-tree :deep(.el-tree-node__content:has(.tree-node.is-note-selected)),
+.note-tree :deep(.el-tree-node__content:has(.tree-node.is-note-selected):hover) {
+  background: var(--cn-blue-soft);
 }
 
 .tree-node {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
   height: 100%;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--cn-r-sm);
 }
 
 .tree-node-icon {
   flex: 0 0 auto;
-  color: var(--el-text-color-secondary);
+  color: var(--cn-ink-3);
 }
 
 .tree-node-label {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .tree-node.is-folder-target {
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-8);
   font-weight: 600;
 }
 
 .tree-node.is-note-selected {
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
+  font-weight: 500;
+  color: var(--cn-ink);
+  background: var(--cn-blue-soft);
 }
 
 .tree-empty {
   padding: 24px 0;
-  font-size: 13px;
-  color: var(--el-text-color-placeholder);
+  font-size: 12.5px;
+  color: var(--cn-ink-3);
   text-align: center;
 }
 
 .tag-section {
   flex: 0 0 auto;
-  padding: 12px;
-  border-top: 1px solid var(--el-border-color-lighter);
-}
-
-.tag-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cn-line);
 }
 
 .tag-title {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
-.add-tag-button {
-  font-size: 14px;
-  line-height: 1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cn-ink-3);
 }
 
 .tag-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-top: 8px;
 }
 
 .explorer-tag {
   cursor: pointer;
+  border-radius: var(--cn-r-pill);
 }
 
 .tag-empty {
   font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  color: var(--cn-ink-3);
 }
 </style>

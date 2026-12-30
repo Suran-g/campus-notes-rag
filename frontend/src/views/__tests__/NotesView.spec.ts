@@ -6,7 +6,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import ElementPlus from 'element-plus'
 import NotesView from '@/views/NotesView.vue'
 import { deleteNote as deleteNoteApi, listFolders, listNotes, listTags } from '@/api/notes'
+import { getRagSettings, type RagSettings } from '@/api/rag'
 import { useNotesStore } from '@/stores/notes'
+import { workspace } from '@/state/workspace'
 import type { NoteDetail } from '@/api/notes'
 
 vi.mock('@/utils/markdownConfig', () => ({}))
@@ -21,6 +23,10 @@ vi.mock('@/api/notes', () => ({
   createFolder: vi.fn(),
   listTags: vi.fn(),
   createTag: vi.fn(),
+}))
+
+vi.mock('@/api/rag', () => ({
+  getRagSettings: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({
@@ -49,6 +55,18 @@ const noteB: NoteDetail = {
   tags: [],
   outgoingLinks: [],
   backlinks: [],
+}
+
+const ragSettings: RagSettings = {
+  provider: 'openai',
+  baseUrl: 'http://localhost:11434',
+  model: 'bge-m3',
+  dimension: 1024,
+  totalNotes: 5,
+  indexedNotes: 3,
+  pendingNotes: 1,
+  processingNotes: 0,
+  failedNotes: 1,
 }
 
 const NoteEditorStub = defineComponent({
@@ -91,8 +109,9 @@ const NoteExplorerStub = defineComponent({
 
 let pinia: Pinia
 
-function mountView() {
+function mountView(options: { attachTo?: HTMLElement } = {}) {
   return mount(NotesView, {
+    attachTo: options.attachTo,
     global: {
       plugins: [pinia, ElementPlus],
       stubs: {
@@ -155,6 +174,7 @@ describe('NotesView workspace load', () => {
     vi.mocked(listFolders).mockResolvedValue({ items: [] })
     vi.mocked(listTags).mockResolvedValue({ items: [] })
     vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
     vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
   })
 
@@ -205,6 +225,7 @@ describe('NotesView explorer navigation', () => {
     vi.mocked(listFolders).mockResolvedValue({ items: [] })
     vi.mocked(listTags).mockResolvedValue({ items: [] })
     vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
     vi.spyOn(ElMessageBox, 'prompt')
     vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
     vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
@@ -381,6 +402,7 @@ describe('NotesView delete flow', () => {
     vi.mocked(listFolders).mockResolvedValue({ items: [] })
     vi.mocked(listTags).mockResolvedValue({ items: [] })
     vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
     vi.spyOn(ElMessageBox, 'confirm')
     vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
     vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
@@ -466,6 +488,7 @@ describe('NotesView unsaved changes guard', () => {
     vi.mocked(listFolders).mockResolvedValue({ items: [] })
     vi.mocked(listTags).mockResolvedValue({ items: [] })
     vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
     vi.spyOn(ElMessageBox, 'confirm')
     vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
     vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
@@ -555,5 +578,139 @@ describe('NotesView unsaved changes guard', () => {
 
     expect(ElMessageBox.confirm).toHaveBeenCalled()
     expect(createNote).not.toHaveBeenCalled()
+  })
+})
+
+describe('NotesView side panel', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    workspace.trail = []
+    workspace.dirty = false
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
+    vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('lists the level 1-3 headings of the open note and scrolls to the clicked one', async () => {
+    const store = useNotesStore()
+    store.selectedNote = {
+      ...noteA,
+      contentMd: '# 极限\n\n## 定义\n\n### 例题\n\n#### 习题\n\n正文',
+    }
+    const wrapper = mountView({ attachTo: document.body })
+    await flushPromises()
+
+    const items = wrapper.findAll('.toc li')
+    expect(items.map((item) => item.text())).toEqual(['极限', '定义', '例题'])
+
+    const heading = document.createElement('h2')
+    heading.textContent = '定义'
+    const scrollIntoView = vi.fn()
+    heading.scrollIntoView = scrollIntoView
+    wrapper.find('.note-editor-panel').element.appendChild(heading)
+
+    await items[1]!.trigger('click')
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+    wrapper.unmount()
+  })
+
+  it('shows an outline hint when the open note has no headings', async () => {
+    const store = useNotesStore()
+    store.selectedNote = { ...noteA, contentMd: '只有正文' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.toc').exists()).toBe(false)
+    expect(wrapper.find('.side-panel').text()).toContain('这篇笔记还没有小标题')
+  })
+
+  it('opens the note behind an outgoing link and a backlink', async () => {
+    const store = useNotesStore()
+    store.selectedNote = {
+      ...noteA,
+      outgoingLinks: [{ noteId: 'n2', title: '积分' }],
+      backlinks: [{ noteId: 'n3', title: '导数' }],
+    }
+    const openNote = vi.spyOn(store, 'openNote').mockResolvedValue(noteB)
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findAll('.side-link').map((link) => link.text())).toEqual(['积分', '导数'])
+
+    await wrapper.findAll('.side-link')[0]!.trigger('click')
+    await flushPromises()
+    expect(openNote).toHaveBeenCalledWith('n2')
+
+    await wrapper.findAll('.side-link')[1]!.trigger('click')
+    await flushPromises()
+    expect(openNote).toHaveBeenCalledWith('n3')
+  })
+
+  it('reports the read-only index status from the RAG settings', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const side = wrapper.find('.side-panel')
+    expect(getRagSettings).toHaveBeenCalled()
+    expect(side.text()).toContain('索引状态')
+    expect(side.text()).toContain('已索引')
+    expect(side.text()).toContain('3 / 5')
+    expect(side.text()).toContain('待处理')
+    expect(side.text()).toContain('失败')
+  })
+
+  it('hides the index status when the RAG settings cannot be read', async () => {
+    vi.mocked(getRagSettings).mockRejectedValue(new Error('rag unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.side-panel').text()).not.toContain('索引状态')
+  })
+})
+
+describe('NotesView breadcrumb trail', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    workspace.trail = []
+    workspace.dirty = false
+    vi.mocked(listFolders).mockResolvedValue({
+      items: [
+        { folderId: 'f1', parentId: null, name: '高数' },
+        { folderId: 'f2', parentId: 'f1', name: '上册' },
+      ],
+    })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('fills the shell trail with the folder path and the note title', async () => {
+    const store = useNotesStore()
+    store.selectedNote = { ...noteA, folderId: 'f2' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(workspace.trail).toEqual(['高数', '上册', '极限'])
+
+    wrapper.unmount()
+    expect(workspace.trail).toEqual([])
+  })
+
+  it('keeps the trail empty while no note is selected', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(workspace.trail).toEqual([])
   })
 })
