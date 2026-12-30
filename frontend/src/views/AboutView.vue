@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
 
@@ -8,6 +9,21 @@ interface Dependency {
   license: string
   url: string
 }
+
+interface SectionLink {
+  id: string
+  label: string
+}
+
+interface ArchitectureLayer {
+  key: string
+  name: string
+  stack: string
+}
+
+const APP_VERSION = 'v0.0.1'
+
+const workspace = ref<HTMLElement | null>(null)
 
 const frontendDependencies: Dependency[] = [
   { name: 'Vue', version: '3.5.46', license: 'MIT', url: 'https://github.com/vuejs/core' },
@@ -204,191 +220,525 @@ const backendDependencies: Dependency[] = [
     url: 'https://github.com/mysql/mysql-server',
   },
 ]
+
+/*
+ * The table of contents only lists the blocks this page really renders, and the
+ * side panel carries no link section: the page has no repository, documentation
+ * or issue entry, and the only links it does have are the per-dependency
+ * project pages already listed in the tables below.
+ */
+const sections: SectionLink[] = [
+  { id: 'about-version', label: '版本信息' },
+  { id: 'about-intro', label: '项目简介' },
+  { id: 'about-policy', label: '开源使用原则' },
+  { id: 'about-architecture', label: '架构' },
+  { id: 'about-dependencies', label: '依赖与许可' },
+]
+
+/* The two cards restate the stack sentence of the project summary, split at its own "/" separator. */
+const architectureLayers: ArchitectureLayer[] = [
+  { key: 'frontend', name: '前端', stack: 'Vue 3 + Element Plus + md-editor-v3 + ECharts' },
+  { key: 'backend', name: '后端', stack: 'Spring Boot 3 + MyBatis-Plus + MySQL + JWT' },
+]
+
+function jumpTo(id: string) {
+  const target = workspace.value?.querySelector<HTMLElement>(`#${id}`)
+  if (target && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}
 </script>
 
 <template>
-  <AppLayout>
-    <div class="page-shell">
-      <PageHeader title="关于校园笔记" subtitle="版本 v0.0.1" />
+  <AppLayout fluid>
+    <div ref="workspace" class="about-workspace">
+      <section class="about-main">
+        <div class="about-head">
+          <PageHeader title="关于校园笔记" :subtitle="`版本 ${APP_VERSION}`" />
+        </div>
 
-      <main class="about-content">
-        <el-card>
-          <template #header>
-            <h2>项目简介</h2>
-          </template>
-          <p>
-            基于 RAG 与双向链接笔记的校园个人知识管理系统。当前已实现用户认证、Markdown 笔记、
-            文件夹与标签、Obsidian 式文件树、双向链接、知识图谱、RAG 语义检索、AI 问答、
-            课程资料管理等模块。
-          </p>
-          <p class="muted">
-            技术栈：Vue 3 + Element Plus + md-editor-v3 + ECharts / Spring Boot 3 + MyBatis-Plus +
-            MySQL + JWT。
-          </p>
-        </el-card>
+        <div class="about-body">
+          <div class="about-fixed">
+            <section id="about-version" class="about-section">
+              <h2 class="section-label">版本信息</h2>
+              <div class="version-grid">
+                <div class="stat-card">
+                  <span class="stat-label">版本</span>
+                  <b class="stat-value">{{ APP_VERSION }}</b>
+                </div>
+              </div>
+            </section>
 
-        <el-card>
-          <template #header>
-            <h2>开源使用原则</h2>
-          </template>
-          <p>
-            本项目新引入的第三方库优先选择
-            <strong>MIT / Apache-2.0 / BSD</strong> 等允许商用、义务少的宽松许可； 不新增 copyleft
-            依赖。现有框架依赖保留其原许可证。所有直接依赖的名称、版本、许可证和项目地址
-            登记在本页及仓库根目录的 <code>THIRD_PARTY_NOTICES.md</code> 中。
-          </p>
-          <p class="muted">
-            如果你发现遗漏或希望更正声明，请提交
-            issue。本页不构成法律意见；分发本项目时请保留各依赖的 LICENSE / NOTICE 文件。
-          </p>
-        </el-card>
+            <div class="about-columns">
+              <section id="about-intro" class="about-section">
+                <h2 class="section-title">项目简介</h2>
+                <p>
+                  基于 RAG 与双向链接笔记的校园个人知识管理系统。当前已实现用户认证、Markdown 笔记、
+                  文件夹与标签、Obsidian 式文件树、双向链接、知识图谱、RAG 语义检索、AI 问答、
+                  课程资料管理等模块。
+                </p>
+                <p class="muted">
+                  技术栈：Vue 3 + Element Plus + md-editor-v3 + ECharts / Spring Boot 3 +
+                  MyBatis-Plus + MySQL + JWT。
+                </p>
+              </section>
 
-        <el-card>
-          <template #header>
-            <h2>前端依赖</h2>
-          </template>
-          <div class="table-wrap">
-            <table class="license-table">
-              <thead>
-                <tr>
-                  <th>项目</th>
-                  <th>版本</th>
-                  <th>许可证</th>
-                  <th>地址</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="dep in frontendDependencies" :key="dep.name">
-                  <td>{{ dep.name }}</td>
-                  <td>{{ dep.version }}</td>
-                  <td>{{ dep.license }}</td>
-                  <td>
-                    <a :href="dep.url" target="_blank" rel="noopener noreferrer">{{ dep.url }}</a>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+              <section id="about-policy" class="about-section">
+                <h2 class="section-title">开源使用原则</h2>
+                <p>
+                  本项目新引入的第三方库优先选择
+                  <strong>MIT / Apache-2.0 / BSD</strong> 等允许商用、义务少的宽松许可； 不新增
+                  copyleft
+                  依赖。现有框架依赖保留其原许可证。所有直接依赖的名称、版本、许可证和项目地址
+                  登记在本页及仓库根目录的 <code>THIRD_PARTY_NOTICES.md</code> 中。
+                </p>
+                <p class="muted">
+                  如果你发现遗漏或希望更正声明，请提交
+                  issue。本页不构成法律意见；分发本项目时请保留各依赖的 LICENSE / NOTICE 文件。
+                </p>
+              </section>
+            </div>
+
+            <section id="about-architecture" class="about-section">
+              <h2 class="section-label">架构</h2>
+              <div class="arch-grid">
+                <div v-for="layer in architectureLayers" :key="layer.key" class="arch-card">
+                  <b>{{ layer.name }}</b>
+                  <p>{{ layer.stack }}</p>
+                </div>
+              </div>
+            </section>
           </div>
-        </el-card>
 
-        <el-card>
-          <template #header>
-            <h2>后端依赖</h2>
-          </template>
-          <div class="table-wrap">
-            <table class="license-table">
-              <thead>
-                <tr>
-                  <th>项目</th>
-                  <th>版本</th>
-                  <th>许可证</th>
-                  <th>地址</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="dep in backendDependencies" :key="dep.name">
-                  <td>{{ dep.name }}</td>
-                  <td>{{ dep.version }}</td>
-                  <td>{{ dep.license }}</td>
-                  <td>
-                    <a :href="dep.url" target="_blank" rel="noopener noreferrer">{{ dep.url }}</a>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </el-card>
+          <div class="about-deps">
+            <h2 id="about-dependencies" class="section-label">依赖与许可</h2>
 
-        <el-card>
-          <template #header>
-            <h2>开发与测试依赖</h2>
-          </template>
-          <div class="table-wrap">
-            <table class="license-table">
-              <thead>
-                <tr>
-                  <th>项目</th>
-                  <th>版本</th>
-                  <th>许可证</th>
-                  <th>地址</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="dep in devDependencies" :key="dep.name">
-                  <td>{{ dep.name }}</td>
-                  <td>{{ dep.version }}</td>
-                  <td>{{ dep.license }}</td>
-                  <td>
-                    <a :href="dep.url" target="_blank" rel="noopener noreferrer">{{ dep.url }}</a>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <section class="dep-group">
+              <h3 class="dep-title">前端依赖</h3>
+              <table class="license-table">
+                <thead>
+                  <tr>
+                    <th>项目</th>
+                    <th>版本</th>
+                    <th>许可证</th>
+                    <th>地址</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dep in frontendDependencies" :key="dep.name">
+                    <td class="name">{{ dep.name }}</td>
+                    <td class="mono">{{ dep.version }}</td>
+                    <td>{{ dep.license }}</td>
+                    <td>
+                      <a :href="dep.url" target="_blank" rel="noopener noreferrer">{{ dep.url }}</a>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section class="dep-group">
+              <h3 class="dep-title">后端依赖</h3>
+              <table class="license-table">
+                <thead>
+                  <tr>
+                    <th>项目</th>
+                    <th>版本</th>
+                    <th>许可证</th>
+                    <th>地址</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dep in backendDependencies" :key="dep.name">
+                    <td class="name">{{ dep.name }}</td>
+                    <td class="mono">{{ dep.version }}</td>
+                    <td>{{ dep.license }}</td>
+                    <td>
+                      <a :href="dep.url" target="_blank" rel="noopener noreferrer">{{ dep.url }}</a>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section class="dep-group">
+              <h3 class="dep-title">开发与测试依赖</h3>
+              <table class="license-table">
+                <thead>
+                  <tr>
+                    <th>项目</th>
+                    <th>版本</th>
+                    <th>许可证</th>
+                    <th>地址</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dep in devDependencies" :key="dep.name">
+                    <td class="name">{{ dep.name }}</td>
+                    <td class="mono">{{ dep.version }}</td>
+                    <td>{{ dep.license }}</td>
+                    <td>
+                      <a :href="dep.url" target="_blank" rel="noopener noreferrer">{{ dep.url }}</a>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
           </div>
-        </el-card>
-      </main>
+        </div>
+      </section>
+
+      <aside class="about-side">
+        <section>
+          <h4>目录</h4>
+          <ol class="toc">
+            <li v-for="section in sections" :key="section.id">
+              <button type="button" class="toc-link" @click="jumpTo(section.id)">
+                {{ section.label }}
+              </button>
+            </li>
+          </ol>
+        </section>
+
+        <section>
+          <h4>许可</h4>
+          <p class="side-note">
+            本项目新引入的第三方库优先选择 MIT / Apache-2.0 / BSD
+            等允许商用、义务少的宽松许可；不新增 copyleft 依赖。
+          </p>
+          <p class="side-note">
+            所有直接依赖的名称、版本、许可证和项目地址登记在本页及仓库根目录的
+            THIRD_PARTY_NOTICES.md 中。
+          </p>
+        </section>
+      </aside>
     </div>
   </AppLayout>
 </template>
 
 <style scoped>
-.about-content {
+.about-workspace {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) clamp(200px, 22vw, 268px);
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.about-main,
+.about-side {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cn-surface);
+  border-radius: var(--cn-r-lg);
+  box-shadow: var(--cn-shadow);
 }
 
-h2 {
+/* ── 主区：标题 + 版本信息 + 简介 / 原则 + 架构 + 依赖与许可表 ── */
+.about-head {
+  flex: 0 0 auto;
+  padding: 16px 20px 12px;
+}
+
+.about-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 0 20px 16px;
+  overflow: hidden;
+}
+
+.about-fixed {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.about-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.about-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.section-label {
   margin: 0;
-  font-size: 16px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cn-ink-3);
 }
 
-p {
-  margin: 0 0 8px;
-  line-height: 1.7;
-}
-
-p:last-child {
-  margin-bottom: 0;
-}
-
-.muted {
+.section-title {
+  margin: 0;
   font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-weight: 600;
+  color: var(--cn-ink);
 }
 
-code {
+.about-section > p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--cn-ink-2);
+}
+
+.about-section > p.muted {
+  font-size: 12px;
+  color: var(--cn-ink-3);
+}
+
+.about-section strong {
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.about-section code {
   padding: 1px 4px;
-  background: var(--el-fill-color-light);
-  border-radius: 3px;
+  font-family: var(--cn-mono);
+  font-size: 11.5px;
+  background: var(--cn-surface-3);
+  border-radius: 4px;
 }
 
-.table-wrap {
-  overflow-x: auto;
+/* ── 版本信息 ── */
+.version-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 168px;
+  padding: 10px 12px;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-md);
+}
+
+.stat-label {
+  font-size: 11.5px;
+  color: var(--cn-ink-3);
+}
+
+.stat-value {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cn-ink);
+}
+
+/* ── 架构 ── */
+.arch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.arch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-md);
+}
+
+.arch-card b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.arch-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--cn-ink-3);
+}
+
+/* ── 依赖与许可 ── */
+/*
+ * The dependency list is the only scrolling box of the page: the three tables
+ * carry 37 rows, far more than any viewport shows at once, so the box takes the
+ * height the fixed blocks above leave over. `overflow-x: hidden` keeps long
+ * project URLs from turning the tables into a horizontally draggable area.
+ */
+.about-deps {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.dep-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dep-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cn-ink);
 }
 
 .license-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
-}
-
-.license-table th,
-.license-table td {
-  padding: 8px 10px;
-  text-align: left;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  font-size: 12.5px;
 }
 
 .license-table th {
+  padding: 0 16px 8px 0;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--el-text-color-secondary);
-  background: var(--el-fill-color-lighter);
+  letter-spacing: 0.06em;
+  color: var(--cn-ink-3);
+  text-align: left;
+}
+
+.license-table td {
+  padding: 7px 16px 7px 0;
+  color: var(--cn-ink-2);
+  border-top: 1px solid var(--cn-line);
+}
+
+.license-table th:last-child,
+.license-table td:last-child {
+  padding-right: 0;
+}
+
+.license-table td.name {
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.license-table td.mono {
+  font-family: var(--cn-mono);
+  font-size: 11.5px;
 }
 
 .license-table a {
-  color: var(--el-color-primary);
+  color: var(--cn-blue);
   text-decoration: none;
   word-break: break-all;
+}
+
+.license-table a:hover {
+  text-decoration: underline;
+}
+
+/* ── 右侧栏：目录 / 许可 ── */
+.about-side {
+  gap: 18px;
+  padding: 16px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--cn-ink-2);
+}
+
+.about-side h4 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--cn-ink-3);
+}
+
+.toc {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.toc-link {
+  padding: 0;
+  font: inherit;
+  color: var(--cn-ink-2);
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.toc-link:hover {
+  color: var(--cn-blue);
+}
+
+.side-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--cn-ink-3);
+}
+
+.side-note + .side-note {
+  margin-top: 6px;
+}
+
+/* 窄屏：与笔记页、图谱页、搜索页、问答页、资料页、设置页一致直接隐藏侧栏 */
+@media (max-width: 1180px) {
+  .about-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .about-side {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .about-head {
+    padding: 12px 14px 8px;
+  }
+
+  .about-body {
+    padding: 0 14px 14px;
+  }
+
+  .about-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
+ * 矮视口兜底：与设置页一致。视口高度低于 700px 时，主区留给依赖列表的高度只剩
+ * 几行，固定区（版本信息 / 简介 / 原则 / 架构）在更矮的视口下还会超出主区可用高度
+ * 并被裁掉。此时改为整个主区内容滚动、依赖列表不再单独滚动，保证每一段内容都能读到；
+ * 常规高度下仍然只有依赖列表一处滚动，外壳与顶栏 / 状态栏依然钉住。
+ */
+@media (max-height: 700px) {
+  .about-body {
+    overflow-y: auto;
+  }
+
+  .about-deps {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
 }
 </style>

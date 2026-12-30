@@ -1,12 +1,10 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
-import ElementPlus from 'element-plus'
+import { DOMWrapper, mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
 import AboutView from '@/views/AboutView.vue'
 
 function mountView() {
   return mount(AboutView, {
     global: {
-      plugins: [ElementPlus],
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
       },
@@ -16,16 +14,21 @@ function mountView() {
 
 type View = ReturnType<typeof mountView>
 
-function cardByHeading(wrapper: View, heading: string) {
-  const card = wrapper
-    .findAll('.el-card')
-    .find((item) => item.find('h2').exists() && item.find('h2').text() === heading)
-  if (!card) throw new Error(`card ${heading} not found`)
-  return card
+/*
+ * Every block of the page is a heading plus its own content, so the specs look a
+ * block up by the heading text a reader sees and read the rendered content back
+ * from it. Nothing here asserts a class name or a style.
+ */
+function blockByHeading(wrapper: View, heading: string) {
+  const found = wrapper.findAll('h2, h3').find((item) => item.text() === heading)
+  if (!found) throw new Error(`heading ${heading} not found`)
+  const block = found.element.parentElement
+  if (!block) throw new Error(`heading ${heading} has no block`)
+  return new DOMWrapper(block)
 }
 
 function dependencyRows(wrapper: View, heading: string): string[][] {
-  return cardByHeading(wrapper, heading)
+  return blockByHeading(wrapper, heading)
     .findAll('tbody tr')
     .map((row) => row.findAll('td').map((cell) => cell.text()))
 }
@@ -36,13 +39,13 @@ describe('AboutView', () => {
 
     expect(wrapper.find('h1').text()).toBe('关于校园笔记')
     expect(wrapper.text()).toContain('版本 v0.0.1')
-    expect(cardByHeading(wrapper, '项目简介').text()).toContain(
+    expect(blockByHeading(wrapper, '项目简介').text()).toContain(
       '基于 RAG 与双向链接笔记的校园个人知识管理系统',
     )
   })
 
   it('states the open-source license policy', () => {
-    const policy = cardByHeading(mountView(), '开源使用原则').text()
+    const policy = blockByHeading(mountView(), '开源使用原则').text()
 
     expect(policy).toContain('MIT / Apache-2.0 / BSD')
     expect(policy).toContain('不新增 copyleft 依赖')
@@ -102,6 +105,36 @@ describe('AboutView', () => {
       expect(link.attributes('href')).toMatch(/^https:\/\//)
       expect(link.attributes('target')).toBe('_blank')
       expect(link.attributes('rel')).toBe('noopener noreferrer')
+    }
+  })
+
+  it('offers a table of contents that scrolls to every block of the page', async () => {
+    const wrapper = mountView()
+    const entries = wrapper.findAll('aside button')
+    expect(entries.map((entry) => entry.text())).toEqual([
+      '版本信息',
+      '项目简介',
+      '开源使用原则',
+      '架构',
+      '依赖与许可',
+    ])
+
+    // jsdom does not implement scrollIntoView, so record the calls instead.
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+
+    try {
+      for (const entry of entries) {
+        scrollIntoView.mockClear()
+        await entry.trigger('click')
+
+        expect(scrollIntoView).toHaveBeenCalledTimes(1)
+        const target = scrollIntoView.mock.contexts[0] as HTMLElement
+        expect(target.textContent).toContain(entry.text())
+      }
+    } finally {
+      Element.prototype.scrollIntoView = original
     }
   })
 })
