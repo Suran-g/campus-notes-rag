@@ -246,7 +246,7 @@ onBeforeUnmount(() => {
               <b>{{ stats.nodeCount }}</b>
             </div>
             <div class="stat">
-              <span>双链</span>
+              <span>链接</span>
               <b>{{ stats.edgeCount }}</b>
             </div>
             <div class="stat">
@@ -261,10 +261,10 @@ onBeforeUnmount(() => {
         </section>
 
         <section>
-          <h4>双链覆盖</h4>
+          <h4>链接覆盖</h4>
           <div class="goal">
             <div class="goal-head">
-              <span>已建立双链</span>
+              <span>已建立链接</span>
               <b>{{ linkedPercent }}%</b>
             </div>
             <div class="track">
@@ -312,7 +312,7 @@ onBeforeUnmount(() => {
 .graph-workspace {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(0, 1fr) 268px;
+  grid-template-columns: minmax(0, 1fr) clamp(200px, 22vw, 268px);
   gap: 8px;
   min-height: 0;
   overflow: hidden;
@@ -504,20 +504,14 @@ onBeforeUnmount(() => {
   color: var(--cn-ink-3);
 }
 
-/* 窄屏：侧栏落到画布下方并整体滚动，统计与图例仍然可见 */
+/* 窄屏：与笔记页一致直接隐藏侧栏，画布占满可用高度，内容区不出现内部滚动 */
 @media (max-width: 1180px) {
   .graph-workspace {
-    grid-template-rows: minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
-    overflow-y: auto;
-  }
-
-  .graph-main {
-    min-height: 420px;
   }
 
   .graph-side {
-    overflow: visible;
+    display: none;
   }
 }
 

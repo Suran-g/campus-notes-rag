@@ -170,10 +170,10 @@ describe('GraphView', () => {
 
     const text = compactText(wrapper)
     expect(text).toContain('节点3')
-    expect(text).toContain('双链1')
+    expect(text).toContain('链接1')
     expect(text).toContain('孤立节点1')
     expect(text).toContain('最大连通2')
-    expect(text).toContain('已建立双链67%')
+    expect(text).toContain('已建立链接67%')
   })
 
   it('describes the hovered node without leaving the page', async () => {
