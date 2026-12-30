@@ -1,8 +1,9 @@
 /*
  * Design tokens: the single source of truth for colour, shape, shadow and typography.
  *
- * This file must stay imported after `element-plus/dist/index.css` in `main.ts`,
- * otherwise the `:root` overrides below lose to the component library defaults.
+ * This file must stay imported after `element-plus/theme-chalk/base.css` in
+ * `main.ts`, otherwise the `:root` overrides below lose to the component library
+ * defaults.
  */
 
 :root {

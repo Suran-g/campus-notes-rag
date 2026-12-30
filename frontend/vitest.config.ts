@@ -13,6 +13,14 @@ export default mergeConfig(
       // --localstorage-file and shadows jsdom's implementation. Disable it in
       // workers so tests get jsdom's localStorage/sessionStorage.
       execArgv: ['--no-experimental-webstorage'],
+      server: {
+        deps: {
+          // The on-demand plugins add `element-plus/es/components/*/style/css`
+          // imports to SFCs and script blocks. Native Node cannot import those
+          // stylesheets, so Element Plus has to go through Vite in tests too.
+          inline: ['element-plus'],
+        },
+      },
     },
   }),
 )

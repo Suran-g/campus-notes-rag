@@ -1,7 +1,9 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
+// Element Plus base stylesheet (the library's `:root` defaults). It must stay
+// imported before `tokens.css`, otherwise the token mapping loses to the
+// defaults that every component stylesheet pulls in.
+import 'element-plus/theme-chalk/base.css'
 import '@/styles/tokens.css'
 import '@/styles/app.css'
 
@@ -15,7 +17,6 @@ const pinia = createPinia()
 
 app.use(pinia)
 app.use(router)
-app.use(ElementPlus)
 
 const auth = useAuthStore(pinia)
 setUnauthorizedHandler(() => {
