@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import { useAuthStore } from '@/stores/auth'
 
 interface Dependency {
   name: string
@@ -24,6 +25,26 @@ interface ArchitectureLayer {
 const APP_VERSION = 'v0.0.1'
 
 const workspace = ref<HTMLElement | null>(null)
+
+const auth = useAuthStore()
+
+/*
+ * `/about` is the one routed page the login and register screens link to, so it
+ * is reachable without a session and must not show the application shell to an
+ * anonymous visitor.
+ *
+ * The router guard already awaits `auth.initialize()` before this view mounts,
+ * and `initialize()` is idempotent: it returns early once `initialized` is set
+ * and otherwise shares a single in-flight promise. Calling it here therefore
+ * adds no second `/auth/me` request — `AppLayout` calls it too — while still
+ * resolving the session when the view is mounted without the guard.
+ */
+onMounted(() => {
+  void auth.initialize()
+})
+
+/** Anonymous visitors get the standalone page; signed-in users keep the shell. */
+const standalone = computed(() => auth.initialized && !auth.isAuthenticated)
 
 const frontendDependencies: Dependency[] = [
   { name: 'Vue', version: '3.5.46', license: 'MIT', url: 'https://github.com/vuejs/core' },
@@ -250,8 +271,17 @@ function jumpTo(id: string) {
 </script>
 
 <template>
-  <AppLayout fluid>
-    <div ref="workspace" class="about-workspace">
+  <!--
+    Nothing renders until the session is known, so the shell can never appear to
+    an anonymous visitor: they get the standalone page below instead.
+  -->
+  <component
+    :is="standalone ? 'div' : AppLayout"
+    v-if="auth.initialized"
+    :class="standalone ? 'about-standalone' : undefined"
+    :fluid="standalone ? undefined : true"
+  >
+    <div ref="workspace" class="about-workspace" :class="{ 'is-standalone': standalone }">
       <section class="about-main">
         <div class="about-head">
           <PageHeader title="关于校园笔记" :subtitle="`版本 ${APP_VERSION}`" />
@@ -388,7 +418,7 @@ function jumpTo(id: string) {
         </div>
       </section>
 
-      <aside class="about-side">
+      <aside v-if="!standalone" class="about-side">
         <section>
           <h4>目录</h4>
           <ol class="toc">
@@ -413,7 +443,7 @@ function jumpTo(id: string) {
         </section>
       </aside>
     </div>
-  </AppLayout>
+  </component>
 </template>
 
 <style scoped>
@@ -740,5 +770,38 @@ function jumpTo(id: string) {
     flex: 0 0 auto;
     overflow: visible;
   }
+}
+
+/*
+ * ── 未登录：独立页面 ──
+ *
+ * `/about` 是登录 / 注册页底部的链接，未登录时不能把应用外壳暴露给匿名访客：没有顶栏、
+ * 图标栏、命令面板入口与状态栏，也没有侧栏（目录 / 许可）。页面沿用登录卡片的视觉语言
+ * —— 画布底色 + 一张圆角阴影白卡 —— 并让文档本身滚动，所以全局的滚动条自动隐藏规则
+ * （`styles/app.css` + `installAutoHideScrollbars()`）同样作用于页面滚动条。
+ * 内容与登录后完全一致，只是没有侧栏。
+ */
+.about-standalone {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: 32px 16px 48px;
+  background: var(--cn-canvas);
+}
+
+.about-workspace.is-standalone {
+  display: block;
+  max-width: 960px;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+/* 白卡随内容撑开、由文档滚动：页面里不再有任何内部滚动容器。 */
+.about-workspace.is-standalone .about-body,
+.about-workspace.is-standalone .about-deps {
+  overflow: visible;
+}
+
+.about-workspace.is-standalone .about-deps {
+  flex: 0 0 auto;
 }
 </style>
