@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
+import AuthCard from '@/components/AuthCard.vue'
 import CaptchaField from '@/components/CaptchaField.vue'
 import { useAuthStore } from '@/stores/auth'
 import { toErrorMessage } from '@/utils/errors'
@@ -81,94 +82,53 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <div class="auth-page">
-    <el-card class="auth-card">
-      <template #header>
-        <h1 class="auth-title">登录</h1>
-      </template>
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="rules"
-        label-position="top"
-        @submit.prevent="handleSubmit"
-      >
-        <el-form-item label="用户名" prop="username">
-          <el-input
-            v-model.trim="form.username"
-            placeholder="请输入用户名"
-            autocomplete="username"
-          />
-        </el-form-item>
-        <el-form-item label="密码" prop="password">
-          <el-input
-            v-model="form.password"
-            type="password"
-            show-password
-            placeholder="请输入密码"
-            autocomplete="current-password"
-          />
-        </el-form-item>
-        <el-form-item label="验证码" prop="captchaCode">
-          <CaptchaField
-            ref="captchaFieldRef"
-            v-model="form.captchaCode"
-            v-model:captcha-id="form.captchaId"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button
-            type="primary"
-            native-type="submit"
-            :loading="submitting"
-            class="auth-submit"
-          >
-            登录
-          </el-button>
-        </el-form-item>
-      </el-form>
-      <div class="auth-footer">
-        <span>还没有账号？</span>
-        <RouterLink to="/register">去注册</RouterLink>
-        <span class="footer-sep">·</span>
-        <RouterLink to="/about">关于</RouterLink>
-      </div>
-    </el-card>
-  </div>
+  <AuthCard title="登录" subtitle="回到你的笔记与知识图谱">
+    <el-form
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-position="top"
+      @submit.prevent="handleSubmit"
+    >
+      <el-form-item label="用户名" prop="username">
+        <el-input
+          v-model.trim="form.username"
+          placeholder="请输入用户名"
+          autocomplete="username"
+        />
+      </el-form-item>
+      <el-form-item label="密码" prop="password">
+        <el-input
+          v-model="form.password"
+          type="password"
+          show-password
+          placeholder="请输入密码"
+          autocomplete="current-password"
+        />
+      </el-form-item>
+      <el-form-item label="验证码" prop="captchaCode">
+        <CaptchaField
+          ref="captchaFieldRef"
+          v-model="form.captchaCode"
+          v-model:captcha-id="form.captchaId"
+        />
+      </el-form-item>
+      <el-form-item class="auth-submit-item">
+        <el-button
+          type="primary"
+          native-type="submit"
+          :loading="submitting"
+          class="auth-submit"
+        >
+          登录
+        </el-button>
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <span>还没有账号？</span>
+      <RouterLink to="/register">去注册</RouterLink>
+      <span class="auth-sep">·</span>
+      <RouterLink to="/about">关于</RouterLink>
+    </template>
+  </AuthCard>
 </template>
-
-<style scoped>
-.auth-page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  background: var(--cn-canvas);
-}
-
-.auth-card {
-  width: 360px;
-  max-width: 92vw;
-}
-
-.auth-title {
-  margin: 0;
-  font-size: 20px;
-}
-
-.auth-submit {
-  width: 100%;
-}
-
-.auth-footer {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-  font-size: 14px;
-  color: var(--cn-ink-2);
-}
-
-.footer-sep {
-  color: var(--cn-ink-3);
-}
-</style>

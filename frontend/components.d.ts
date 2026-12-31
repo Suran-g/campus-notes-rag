@@ -13,11 +13,11 @@ declare module 'vue' {
   export interface GlobalComponents {
     AiConfigCard: typeof import('./src/components/AiConfigCard.vue')['default']
     AppLayout: typeof import('./src/components/AppLayout.vue')['default']
+    AuthCard: typeof import('./src/components/AuthCard.vue')['default']
     CaptchaField: typeof import('./src/components/CaptchaField.vue')['default']
     CommandPalette: typeof import('./src/components/CommandPalette.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElButton: typeof import('element-plus/es')['ElButton']
-    ElCard: typeof import('element-plus/es')['ElCard']
     ElCheckbox: typeof import('element-plus/es')['ElCheckbox']
     ElDrawer: typeof import('element-plus/es')['ElDrawer']
     ElEmpty: typeof import('element-plus/es')['ElEmpty']

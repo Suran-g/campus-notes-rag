@@ -70,7 +70,7 @@ defineExpose({ refresh })
 
 .captcha-image {
   height: 32px;
-  border-radius: 4px;
+  border-radius: var(--cn-r-sm);
   border: 1px solid var(--cn-line);
   cursor: pointer;
 }
