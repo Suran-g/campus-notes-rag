@@ -121,23 +121,30 @@ async function handleSubmit() {
       <el-form-item label="用户名" prop="username">
         <el-input
           v-model.trim="form.username"
+          size="large"
           placeholder="请输入用户名"
           autocomplete="username"
         />
+        <!-- 规则来自 utils/usernamePolicy.ts 的 USERNAME_PATTERN：3-50 位，仅限字母、数字、下划线 -->
+        <p class="auth-hint">3-50 位，仅限字母、数字或下划线</p>
       </el-form-item>
       <el-form-item label="密码" prop="password">
         <el-input
           v-model="form.password"
           type="password"
+          size="large"
           show-password
           placeholder="请输入密码"
           autocomplete="new-password"
         />
+        <!-- 规则来自本文件的 rules.password：8-64 个字符，且 UTF-8 编码后不超过 72 字节 -->
+        <p class="auth-hint">8-64 个字符，UTF-8 编码后不超过 72 字节</p>
       </el-form-item>
       <el-form-item label="确认密码" prop="confirmPassword">
         <el-input
           v-model="form.confirmPassword"
           type="password"
+          size="large"
           show-password
           placeholder="请再次输入密码"
           autocomplete="new-password"
@@ -149,10 +156,13 @@ async function handleSubmit() {
           v-model="form.captchaCode"
           v-model:captcha-id="form.captchaId"
         />
+        <!-- 刷新能力来自 CaptchaField：验证码图片绑定了 click → refresh() -->
+        <p class="auth-hint">点击图片可刷新</p>
       </el-form-item>
       <el-form-item class="auth-submit-item">
         <el-button
           type="primary"
+          size="large"
           native-type="submit"
           :loading="submitting"
           class="auth-submit"

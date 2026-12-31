@@ -5,7 +5,7 @@
 // 1. 两个页面各自只提供默认插槽（表单）与 footer 插槽（切换链接），样式全部集中在这里，
 //    避免两份 .auth-* 样式副本各自漂移。
 // 2. 插槽内容由页面渲染，带的是页面的作用域 id，所以这里统一用 :deep() 命中表单控件与链接。
-// 3. 页面使用 .auth-submit-item / .auth-submit / .auth-sep 三个类名，样式同样由本组件提供。
+// 3. 页面使用 .auth-hint / .auth-submit-item / .auth-submit / .auth-sep 四个类名，样式同样由本组件提供。
 defineProps<{
   title: string
   subtitle?: string
@@ -92,6 +92,19 @@ defineProps<{
   font-size: 12px;
   line-height: 1.5;
   color: var(--cn-ink-2);
+}
+
+/*
+ * 字段提示写在表单控件下方，独占一行。提示在 .el-form-item__content 里，
+ * 校验错误是绝对定位在该容器底部的，所以报错时错误信息落在提示之后，不会盖住提示。
+ */
+.auth-card :deep(.auth-hint) {
+  flex: 0 0 100%;
+  width: 100%;
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--cn-ink-3);
 }
 
 .auth-card :deep(.auth-submit-item) {

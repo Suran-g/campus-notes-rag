@@ -38,6 +38,7 @@ defineExpose({ refresh })
   <div class="captcha-field">
     <el-input
       :model-value="modelValue"
+      size="large"
       placeholder="请输入验证码"
       maxlength="8"
       autocomplete="off"
@@ -69,7 +70,9 @@ defineExpose({ refresh })
 }
 
 .captcha-image {
-  height: 32px;
+  /* 与 large 输入框等高（含边框）：--el-component-size-large 来自 Element Plus 基础样式 */
+  box-sizing: border-box;
+  height: var(--el-component-size-large);
   border-radius: var(--cn-r-sm);
   border: 1px solid var(--cn-line);
   cursor: pointer;
