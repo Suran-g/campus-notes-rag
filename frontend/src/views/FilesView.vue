@@ -1034,4 +1034,45 @@ onMounted(loadFiles)
     gap: 12px;
   }
 }
+
+/*
+ * 320/360/390 视口：排序手柄（3 个按钮）与下载/删除会占掉大半行宽，名称列只剩
+ * 40/80/110px，长文件名不可读。此处把操作按钮挪到单独一行，让名称独占剩余宽度；
+ * 手柄与操作按钮维持/放大触控目标，长文件名最多换行两行。430 及以上布局不变。
+ */
+@media (max-width: 420px) {
+  .file-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'handle name'
+      'meta meta'
+      'actions actions';
+  }
+
+  .drag-handle,
+  .order-button {
+    width: 30px;
+    height: 32px;
+  }
+
+  .col-actions {
+    justify-content: flex-start;
+    gap: 8px;
+    padding-left: 2px;
+  }
+
+  .col-actions :deep(.el-button) {
+    min-height: 36px;
+    padding: 0 8px;
+  }
+
+  .file-name-text {
+    display: -webkit-box;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
 </style>

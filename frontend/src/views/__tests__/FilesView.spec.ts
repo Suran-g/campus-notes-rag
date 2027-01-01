@@ -216,4 +216,24 @@ describe('FilesView', () => {
       ...FILE_ALLOWED_EXTENSIONS,
     ])
   })
+
+  it('keeps long file names intact with working download and delete actions', async () => {
+    const longName = '高等数学第一章笔记.md'
+    listFiles.mockResolvedValue({ items: [{ ...files[0]!, name: longName }, files[1]!, files[2]!] })
+    downloadFile.mockResolvedValue(undefined)
+    const wrapper = mountView()
+    await flushPromises()
+
+    const row = wrapper.findAll('li.file-row:not(.file-row-header)')[0]!
+    const name = row.find('.file-name-text')
+    expect(name.text()).toBe(longName)
+    expect(name.attributes('title')).toBe(longName)
+
+    const actions = row.findAll('.col-actions button')
+    expect(actions.map((button) => button.text().trim())).toEqual(['下载', '删除'])
+    await actions[0]!.trigger('click')
+    await flushPromises()
+
+    expect(downloadFile).toHaveBeenCalledWith('1', longName)
+  })
 })
