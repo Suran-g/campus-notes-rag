@@ -11,6 +11,22 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * 键盘焦点指示。
+ *
+ * 自绘控件（链接、按钮、命令面板输入框等）此前依赖 UA 默认 outline：亮色是
+ * 黑色尚可，暗色下黑色对 #151c2c 表面只有 1.12:1，几乎不可见。这里统一给
+ * 所有可聚焦控件一个主题化的 2px 焦点环：亮色深蓝、暗色浅蓝，对四种表面都
+ * ≥3:1。Element Plus 按钮经由 tokens.css 里的 --el-button-outline-color 使用
+ * 同一颜色；输入框保留库自带的 border / box-shadow 聚焦反馈。
+ *
+ * :where() 把优先级压在一个 :focus-visible 上，组件若需要别的焦点环仍可覆盖。
+ */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--cn-focus);
+  outline-offset: 2px;
+}
+
 .page-shell {
   display: flex;
   flex: 1 1 auto;

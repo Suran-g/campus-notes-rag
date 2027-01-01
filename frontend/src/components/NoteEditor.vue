@@ -490,6 +490,17 @@ onBeforeUnmount(() => {
   overflow-x: auto;
 }
 
+/*
+ * 编辑器里的 wiki-link 由 md-editor 的 CodeMirror 浅色高亮绘制成 #2d8cf0
+ * （白底只有 3.43:1，axe color-contrast 命中）。`.ͼh` 是 md-editor-v3 7.1.1
+ * 给 link token 生成的类名；改成主题主色后亮色 5.54:1、暗色 7.93:1 以上。
+ * （暗色主题对 link 用的是另一个类名，且原色已达标，这里只覆盖浅色这个类。）
+ */
+/* 只改链接文字本身：`ͼh ͼk` 是方括号，保留编辑器原来的标点色。 */
+.markdown-editor :deep(.cm-content .ͼh:not(.ͼk)) {
+  color: var(--el-color-primary);
+}
+
 .markdown-editor :deep(.wiki-link) {
   color: var(--el-color-primary);
   text-decoration: underline;

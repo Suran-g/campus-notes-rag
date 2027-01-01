@@ -28,20 +28,26 @@
   --cn-row-selected: #e6ecf6;
   --cn-track: #e8edf6;
 
-  /* Text */
+  /* Text：三级文字在画布与三种表面（白 / #f7f9fc / #f1f4fa）上都 ≥4.5:1 */
   --cn-ink: #1f2937;
-  --cn-ink-2: #64748b;
-  --cn-ink-3: #94a3b8;
+  --cn-ink-2: #51617a;
+  --cn-ink-3: #5b6b82;
 
-  /* Accents: blue leads, purple supports */
-  --cn-blue: #2f80ed;
-  --cn-blue-soft: rgba(47, 128, 237, 0.1);
-  --cn-purple: #7c5cf6;
-  --cn-purple-soft: rgba(124, 92, 246, 0.1);
-  --cn-green: #22c55e;
-  --cn-red: #ef4444;
-  --cn-amber: #f59e0b;
-  --cn-grad: linear-gradient(135deg, #5b8def 0%, #7c5cf6 100%);
+  /* Accents：亮色下这些色既要能当文字（≥4.5:1），也要能当实心控件底色
+     （白字 ≥4.5:1）；hover / active 比常态更深，悬停时白字不会掉到 AA 以下。 */
+  --cn-blue: #1a66c9;
+  --cn-blue-hover: #1558a8;
+  --cn-blue-active: #134f9f;
+  --cn-blue-soft: rgba(26, 102, 201, 0.1);
+  --cn-purple: #5b3fd0;
+  --cn-purple-soft: rgba(91, 63, 208, 0.1);
+  --cn-green: #177a3a;
+  --cn-red: #c81e1e;
+  --cn-amber: #a94c08;
+  --cn-grad: linear-gradient(135deg, #2f6bd8 0%, #5b3fd0 100%);
+
+  /* 键盘焦点环：亮色用深蓝，对四种表面都 ≥3:1（不再依赖 UA 的黑色 outline） */
+  --cn-focus: #1a66c9;
 
   /* Shape and shadow */
   --cn-r-xl: 24px;
@@ -60,16 +66,30 @@
 
   /* ── Element Plus theme mapping ── */
   --el-color-primary: var(--cn-blue);
-  --el-color-primary-rgb: 47, 128, 237;
-  --el-color-primary-dark-2: #2466be;
-  --el-color-primary-light-3: #6ba3f2;
-  --el-color-primary-light-5: #97bef6;
+  --el-color-primary-rgb: 26, 102, 201;
+  /* Element Plus 的主色档位在本项目里承担交互态：light-3 = hover 底、
+     dark-2 = active 底，两者都要让白字保持 ≥4.5:1；light-5 仍被
+     plain / link 的禁用文字与 outline 回退使用（对 light-9 4.65:1）。 */
+  --el-color-primary-dark-2: var(--cn-blue-active);
+  --el-color-primary-light-3: var(--cn-blue-hover);
+  --el-color-primary-light-5: #2b6cc8;
   --el-color-primary-light-7: #c3d9fa;
   --el-color-primary-light-8: #d9e7fc;
   --el-color-primary-light-9: #edf4fe;
   --el-color-success: var(--cn-green);
   --el-color-danger: var(--cn-red);
+  /* danger plain 的 active 底（白字 5.10:1）与禁用文字（对 light-9 4.98:1） */
+  --el-color-danger-dark-2: #b84a4a;
+  --el-color-danger-light-5: #a84c4c;
   --el-color-warning: var(--cn-amber);
+  /* Element Plus 2.14 的 ElMessage / MessageBox / Alert 用的是独立于 danger 的
+     error 色系（默认 #f56c6c，浅红底上只有 2.61:1）；一并映射到本项目的红色。 */
+  --el-color-error: var(--cn-red);
+  --el-color-error-light-3: #b84a4a;
+  --el-color-error-light-5: #a84c4c;
+  --el-color-error-dark-2: #b84a4a;
+  /* info 标签用 ink-2 代替库默认的 #909399，浅灰底上的文字才 ≥4.5:1 */
+  --el-color-info: var(--cn-ink-2);
   --el-border-radius-base: var(--cn-r-sm);
   --el-border-radius-small: 8px;
   --el-border-radius-round: var(--cn-r-pill);
@@ -122,14 +142,20 @@ html.dark {
   --cn-ink-2: #a9b4c8;
   --cn-ink-3: #96a4bc;
 
-  /* Accents: 浅一档的蓝 / 紫才能在深色表面上当文字用 */
+  /* Accents: 浅一档的蓝 / 紫才能在深色表面上当文字用；紫色再提亮一档，
+     让 kbd（紫字在 purple-soft 上）也达到 4.5:1。 */
   --cn-blue: #6ea8ff;
+  --cn-blue-hover: #9ac2ff;
+  --cn-blue-active: #6096e6;
   --cn-blue-soft: rgba(110, 168, 255, 0.16);
-  --cn-purple: #a98bfa;
-  --cn-purple-soft: rgba(169, 139, 250, 0.16);
+  --cn-purple: #b9a1ff;
+  --cn-purple-soft: rgba(185, 161, 255, 0.16);
   --cn-green: #4ade80;
   --cn-red: #f87171;
   --cn-amber: #fbbf24;
+
+  /* 键盘焦点环：深色用浅蓝，对四种深色表面都 ≥3:1 */
+  --cn-focus: #6ea8ff;
 
   /* Shape and shadow：深色下阴影要更深一档才看得出来；--cn-grad 不变 */
   --cn-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
@@ -138,18 +164,27 @@ html.dark {
   /* ── Element Plus theme mapping ──
    * 覆盖 `element-plus/theme-chalk/dark/css-vars.css` 的同名变量（同选择器、本文件
    * 在其之后引入）。主色档位按「向深色表面混合」重算，与库深色的语义一致；
-   * light-5 / light-7 停在 ≥3:1，因为它们要当焦点环与 hover 描边用。 */
+   * 按钮交互态（light-3 / dark-2）与禁用回退（light-5）按 ≥4.5:1 取；
+   * 焦点环统一走 --cn-focus（见文末），不再依赖 light-5 / light-7。 */
   --el-color-primary: var(--cn-blue);
   --el-color-primary-rgb: 110, 168, 255;
-  --el-color-primary-dark-2: #9ac2ff;
-  --el-color-primary-light-3: #537ec0;
-  --el-color-primary-light-5: #4a70ab;
+  /* 深色下按钮文字是深色墨水（见文末）：hover 用更亮的 light-3、active 用
+     dark-2，两者与墨水的对比仍 ≥4.5:1。light-5 供 plain / link 禁用态与
+     outline 回退使用，在 light-9 上同样 ≥4.5:1。 */
+  --el-color-primary-dark-2: var(--cn-blue-active);
+  --el-color-primary-light-3: var(--cn-blue-hover);
+  --el-color-primary-light-5: #6096e6;
   --el-color-primary-light-7: #4669a0;
   --el-color-primary-light-8: #273856;
   --el-color-primary-light-9: #1e2a41;
   --el-color-success: var(--cn-green);
   --el-color-danger: var(--cn-red);
+  --el-color-danger-light-5: #e08b8b;
   --el-color-warning: var(--cn-amber);
+  --el-color-error: var(--cn-red);
+  --el-color-error-light-3: #f78989;
+  --el-color-error-light-5: #e08b8b;
+  --el-color-info: var(--cn-ink-2);
   --el-bg-color: var(--cn-surface);
   --el-bg-color-page: var(--cn-canvas);
   --el-bg-color-overlay: var(--cn-surface);
@@ -192,4 +227,23 @@ html.dark .el-button--info {
 /* 勾选框同理：勾选底色是主色，勾号改用深色墨水 */
 html.dark .el-checkbox__input.is-checked .el-checkbox__inner {
   --el-checkbox-checked-icon-color: var(--cn-canvas);
+}
+
+/*
+ * 键盘焦点环统一走主题化的 --cn-focus。
+ *
+ * Element Plus 按钮默认用各类型的 light-5 浅色描边（亮色主按钮 1.91:1、
+ * 危险按钮 1.69:1，深色危险按钮 2.27:1），肉眼几乎看不见。`html` 提高优先级，
+ * 盖过库内 `.el-button--*` 上声明的同名变量，不依赖样式文件的加载顺序。
+ */
+html .el-button {
+  --el-button-outline-color: var(--cn-focus);
+}
+
+/*
+ * 深色下实心主色标签（选中标签）是浅蓝底 + 白字，只有约 2.4:1；
+ * 与按钮一样改用深色墨水。
+ */
+html.dark .el-tag--primary.el-tag--dark {
+  --el-tag-text-color: var(--cn-canvas);
 }

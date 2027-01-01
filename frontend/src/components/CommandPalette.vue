@@ -52,7 +52,9 @@ const commands = computed<PaletteItem[]>(() => [
   {
     id: 'theme',
     group: '建议',
-    label: '切换深色模式',
+    // 文案描述“点击后会发生什么”，所以跟着当前主题变化；命令面板关闭再打开时
+    // 会按新主题重新求值。
+    label: isDark.value ? '切换浅色模式' : '切换深色模式',
     icon: isDark.value ? Sunny : Moon,
     run: () => toggleTheme(),
   },
@@ -223,6 +225,13 @@ watch(query, () => {
   background: transparent;
   border: 0;
   outline: 0;
+}
+
+/* 上面的 outline: 0 会盖掉全局 :focus-visible，这里给输入框单独补回焦点环 */
+.cn-palette-input input:focus-visible {
+  outline: 2px solid var(--cn-focus);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 .cn-palette-input kbd,

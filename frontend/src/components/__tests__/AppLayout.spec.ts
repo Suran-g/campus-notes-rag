@@ -154,23 +154,33 @@ describe('AppLayout', () => {
     expect(buttons.some((button) => button.text() === '退出')).toBe(false)
   })
 
-  it('switches the theme from the header user area', async () => {
+  it('switches the theme from the header user area and exposes the current state', async () => {
     const auth = useAuthStore(pinia)
     auth.user = { userId: '2', username: 'alice', role: 'STUDENT' }
     const wrapper = mountLayout(pinia)
     await flushPromises()
 
-    const toggle = wrapper.find('header .app-user button[aria-label="切换深色模式"]')
+    const toggle = wrapper.find('header .app-user button.app-theme')
     expect(toggle.exists()).toBe(true)
+    // 亮色：名称描述下一步动作，aria-pressed 反映“深色模式未开启”。
+    expect(toggle.attributes('aria-label')).toBe('切换到深色模式')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    expect(toggle.attributes('title')).toBe('切换到深色模式')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
 
     await toggle.trigger('click')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+    // 暗色：名称随主题翻转，状态同步为已按下。
+    expect(toggle.attributes('aria-label')).toBe('切换到浅色模式')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(toggle.attributes('title')).toBe('切换到浅色模式')
 
     await toggle.trigger('click')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+    expect(toggle.attributes('aria-label')).toBe('切换到深色模式')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
   })
 
   it('reflects the editor dirty flag in the status bar', async () => {

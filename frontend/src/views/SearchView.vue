@@ -507,7 +507,8 @@ function snippetSegments(content: string): SnippetSegment[] {
 
 .result-snippet mark {
   padding: 0 2px;
-  color: inherit;
+  /* 用正文主色而不是继承摘要的次级色：暗色下摘要色在琥珀高亮底上只有 4.43:1 */
+  color: var(--cn-ink);
   background: color-mix(in srgb, var(--cn-amber) 22%, transparent);
   border-radius: 4px;
 }

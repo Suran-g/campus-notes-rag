@@ -149,7 +149,14 @@ onBeforeUnmount(() => {
         <span class="app-online" aria-hidden="true"></span>
         <span class="app-role">{{ auth.user?.role }}</span>
         <!-- 桌面便捷入口；手机端顶栏整体隐藏，切换走命令面板的同名命令 -->
-        <button type="button" class="app-theme" aria-label="切换深色模式" @click="toggleTheme">
+        <button
+          type="button"
+          class="app-theme"
+          :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'"
+          :aria-pressed="isDark"
+          :title="isDark ? '切换到浅色模式' : '切换到深色模式'"
+          @click="toggleTheme"
+        >
           <el-icon><component :is="isDark ? Sunny : Moon" /></el-icon>
         </button>
         <button type="button" class="app-logout" @click="handleLogout">退出</button>

@@ -190,10 +190,11 @@ describe('CommandPalette', () => {
     expect(text).toContain('不定积分')
   })
 
-  it('switches the theme from its command and persists the choice', async () => {
+  it('switches the theme from its command, persists the choice and relabels for the new theme', async () => {
     const wrapper = await openPalette(pinia)
 
     expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(dialog().textContent).toContain('切换深色模式')
 
     clickItem('切换深色模式')
     await flushPromises()
@@ -202,6 +203,19 @@ describe('CommandPalette', () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
     expect(push).not.toHaveBeenCalled()
     expect(lastCloseEvent(wrapper)).toEqual([false])
+
+    // 真实交互里面板会随之关闭；重新打开后命令文案应描述新的动作。
+    await wrapper.setProps({ modelValue: false })
+    await flushPromises()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    expect(dialog().textContent).toContain('切换浅色模式')
+    expect(dialog().textContent).not.toContain('切换深色模式')
+
+    clickItem('切换浅色模式')
+    await flushPromises()
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
   })
 
   it('filters commands by label and notes by title', async () => {
