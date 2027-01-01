@@ -72,6 +72,14 @@ export function createAppRouter(
         name: 'register',
         component: () => import('@/views/RegisterView.vue'),
       },
+      {
+        // Keep this record last: every unknown path falls through to the 404
+        // page instead of rendering an empty router-view with a no-match warning.
+        path: '/:pathMatch(.*)*',
+        name: 'not-found',
+        component: () => import('@/views/NotFoundView.vue'),
+        meta: { title: '页面不存在 · 校园笔记' },
+      },
     ],
   })
 
