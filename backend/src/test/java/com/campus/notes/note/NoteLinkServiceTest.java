@@ -13,6 +13,7 @@ package com.campus.notes.note;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +30,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.campus.notes.folder.Folder;
 import com.campus.notes.folder.FolderMapper;
@@ -68,9 +70,7 @@ class NoteLinkServiceTest {
     @Test
     void rebuildsUniqueLinksAndReportsMissingTargets() {
         when(folderMapper.selectList(any())).thenReturn(List.of(folder(1L, null, "课程")));
-        when(noteMapper.selectList(any()))
-                .thenReturn(List.of(note(20L, "目标", 1L)))
-                .thenReturn(List.of());
+        when(noteMapper.selectList(any())).thenReturn(List.of(note(20L, "目标", 1L)));
 
         List<String> warnings = service.rebuild(USER_ID, 10L, 1L, "[[目标]] [[缺失]]");
 
@@ -130,6 +130,65 @@ class NoteLinkServiceTest {
         ArgumentCaptor<NoteLink> captor = ArgumentCaptor.forClass(NoteLink.class);
         verify(noteLinkMapper).insert(captor.capture());
         assertThat(captor.getValue().getTargetNoteId()).isEqualTo(21L);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void resolvesTargetsInBatchedInQueries() {
+        when(folderMapper.selectList(any())).thenReturn(List.of());
+        when(noteMapper.selectList(any())).thenReturn(List.of(
+                note(20L, "甲", null),
+                note(21L, "乙", null)));
+
+        List<String> warnings = service.rebuild(USER_ID, 10L, null, "[[甲]] [[乙]]");
+
+        assertThat(warnings).isEmpty();
+        ArgumentCaptor<LambdaQueryWrapper<Note>> captor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(noteMapper).selectList(captor.capture());
+        assertThat(captor.getValue().getSqlSegment()).contains("IN");
+        assertThat(captor.getValue().getParamNameValuePairs().values())
+                .contains(USER_ID, "甲", "乙");
+        verify(noteLinkMapper, times(2)).insert(any(NoteLink.class));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void rebuildWarnsWhenLinkTargetsExceedLimit() {
+        when(folderMapper.selectList(any())).thenReturn(List.of());
+        StringBuilder content = new StringBuilder();
+        for (int i = 0; i < 501; i++) {
+            content.append("[[标题").append(i).append("]]");
+        }
+        when(noteMapper.selectList(any())).thenReturn(List.of());
+
+        List<String> warnings = service.rebuild(USER_ID, 10L, null, content.toString());
+
+        assertThat(warnings).hasSize(20);
+        assertThat(warnings.get(0)).isEqualTo("链接数超过上限，仅解析前 500 个");
+        assertThat(warnings.get(1)).isEqualTo("未找到笔记：标题0");
+        ArgumentCaptor<LambdaQueryWrapper<Note>> captor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(noteMapper).selectList(captor.capture());
+        // MyBatis-Plus binds wrapper params lazily; reading the SQL segment first
+        // materializes paramNameValuePairs before we count them.
+        assertThat(captor.getValue().getSqlSegment()).contains("IN");
+        assertThat(captor.getValue().getParamNameValuePairs()).hasSize(502);
+    }
+
+    @Test
+    void rebuildCapsWarningsAtTwenty() {
+        when(folderMapper.selectList(any())).thenReturn(List.of());
+        when(noteMapper.selectList(any())).thenReturn(List.of());
+        StringBuilder content = new StringBuilder();
+        for (int i = 0; i < 30; i++) {
+            content.append("[[缺失").append(i).append("]]");
+        }
+
+        List<String> warnings = service.rebuild(USER_ID, 10L, null, content.toString());
+
+        assertThat(warnings).hasSize(20);
+        assertThat(warnings.get(0)).isEqualTo("未找到笔记：缺失0");
     }
 
     @Test

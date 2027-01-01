@@ -2,9 +2,9 @@
  * 文件作用：笔记双向链接服务，解析正文中的 Wiki 链接，在笔记保存时重建出链并在详情查询时组装出链与反向链接
  * 所属层次：业务层（Service）
  * 代码逻辑：
- * 1. rebuild 先按 userId 与 sourceNoteId 删除旧链接，再调用 WikiLinkParser 解析出全部目标标题。
- * 2. resolve 按标题检索当前用户未删除的笔记，支持「文件夹/标题」形式按目录路径过滤，并优先匹配同文件夹笔记来消歧。
- * 3. 标题找不到或命中多篇时不抛异常，而是收集为中文警告文本返回，实现异常降级；并用 Set 去重避免重复插入链接。
+ * 1. rebuild 先按 userId 与 sourceNoteId 删除旧链接，再调用 WikiLinkParser 解析出去重后的目标标题；目标数超过 MAX_LINK_TARGETS(500) 时仅解析前 500 个并附中文警告。
+ * 2. 解析改为批量：按标题分块（每块 500 个）用 IN 查询一次性取回当前用户未删除的候选笔记，再在内存里完成「文件夹/标题」路径过滤与同文件夹消歧，避免每个目标单独 SELECT。
+ * 3. 标题找不到或命中多篇时不抛异常，而是收集为中文警告文本返回，实现异常降级；警告列表去重且最多保留 MAX_WARNINGS(20) 条。
  * 4. getLinks 分别查出链与入链后批量加载未删除的目标笔记（用户隔离），出链按查询顺序返回，反向链接按 updatedAt 降序、noteId 倒序排列。
  * 5. folderPath 递归回溯父目录并用 Map 缓存已算路径，避免重复计算与重复遍历。
  */
@@ -30,6 +30,10 @@ import com.campus.notes.note.dto.NoteLinkResponse;
 
 @Service
 public class NoteLinkService {
+
+    private static final int MAX_LINK_TARGETS = 500;
+    private static final int MAX_WARNINGS = 20;
+    private static final int TITLE_BATCH_SIZE = 500;
 
     private final NoteLinkMapper noteLinkMapper;
     private final NoteMapper noteMapper;
@@ -58,17 +62,26 @@ public class NoteLinkService {
         if (targets.isEmpty()) {
             return List.of();
         }
+        boolean truncated = targets.size() > MAX_LINK_TARGETS;
+        if (truncated) {
+            targets = targets.subList(0, MAX_LINK_TARGETS);
+        }
 
         List<Folder> folders = folderMapper.selectList(Wrappers.<Folder>lambdaQuery()
                 .eq(Folder::getUserId, userId));
         Map<Long, Folder> folderById = folders.stream()
                 .collect(Collectors.toMap(Folder::getFolderId, folder -> folder));
         Map<Long, String> folderPaths = new HashMap<>();
+        Map<String, List<Note>> notesByTitle = loadNotesByTitle(userId, targets);
         Set<Long> linkedTargets = new HashSet<>();
         LinkedHashSet<String> warnings = new LinkedHashSet<>();
+        if (truncated) {
+            warnings.add("链接数超过上限，仅解析前 " + MAX_LINK_TARGETS + " 个");
+        }
 
         for (String target : targets) {
-            Resolution resolution = resolve(userId, sourceFolderId, target, folderById, folderPaths);
+            Resolution resolution = resolve(sourceFolderId, target,
+                    notesByTitle, folderById, folderPaths);
             if (resolution.targetNoteId() != null
                     && !Objects.equals(sourceNoteId, resolution.targetNoteId())
                     && linkedTargets.add(resolution.targetNoteId())) {
@@ -78,11 +91,29 @@ public class NoteLinkService {
                 link.setTargetNoteId(resolution.targetNoteId());
                 noteLinkMapper.insert(link);
             }
-            if (resolution.warning() != null) {
+            if (resolution.warning() != null && warnings.size() < MAX_WARNINGS) {
                 warnings.add(resolution.warning());
             }
         }
         return List.copyOf(warnings);
+    }
+
+    private Map<String, List<Note>> loadNotesByTitle(Long userId, List<String> targets) {
+        Map<String, List<Note>> notesByTitle = new HashMap<>();
+        for (int from = 0; from < targets.size(); from += TITLE_BATCH_SIZE) {
+            List<String> chunk = targets.subList(from,
+                    Math.min(from + TITLE_BATCH_SIZE, targets.size()));
+            List<Note> notes = noteMapper.selectList(Wrappers.<Note>lambdaQuery()
+                    .select(Note::getNoteId, Note::getTitle, Note::getFolderId)
+                    .eq(Note::getUserId, userId)
+                    .eq(Note::getIsDeleted, false)
+                    .in(Note::getTitle, chunk));
+            for (Note note : notes) {
+                notesByTitle.computeIfAbsent(note.getTitle(), key -> new ArrayList<>())
+                        .add(note);
+            }
+        }
+        return notesByTitle;
     }
 
     public NoteLinks getLinks(Long userId, Long noteId) {
@@ -128,7 +159,8 @@ public class NoteLinkService {
         return new NoteLinks(outgoingLinks, backlinks);
     }
 
-    private Resolution resolve(Long userId, Long sourceFolderId, String target,
+    private Resolution resolve(Long sourceFolderId, String target,
+                               Map<String, List<Note>> notesByTitle,
                                Map<Long, Folder> folderById, Map<Long, String> folderPaths) {
         int slash = target.lastIndexOf('/');
         String linkedFolderPath = slash >= 0 ? target.substring(0, slash).trim() : null;
@@ -136,11 +168,7 @@ public class NoteLinkService {
         if (title.isEmpty()) {
             return Resolution.warning("未找到笔记：" + target);
         }
-
-        List<Note> candidates = noteMapper.selectList(Wrappers.<Note>lambdaQuery()
-                .eq(Note::getUserId, userId)
-                .eq(Note::getIsDeleted, false)
-                .eq(Note::getTitle, title));
+        List<Note> candidates = notesByTitle.getOrDefault(title, List.of());
 
         if (linkedFolderPath != null) {
             String wantedPath = linkedFolderPath;

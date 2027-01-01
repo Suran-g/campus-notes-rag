@@ -6,7 +6,8 @@
  * 2. 更新与删除采用乐观锁：LambdaUpdateWrapper 同时匹配 noteId、userId、isDeleted=false 与旧 contentVersion，影响行数为 0 时抛 VERSION_CONFLICT。
  * 3. 删除为软删除，仅置 isDeleted=true 并递增版本号，同时清理 note_tag 关联并调用 noteIndexService.deleteChunks 下线索引分片。
  * 4. 写入后重建 Wiki 双向链接（noteLinkService.rebuild）并发布 NoteIndexEvent，由索引服务异步处理，链接警告随响应返回。
- * 5. 查询一律附加 userId 与 isDeleted=false 条件实现用户隔离，list 对 page/pageSize 做边界校验并限制 pageSize 不超过 100。
+ * 5. 查询一律附加 userId 与 isDeleted=false 条件实现用户隔离，list 对 page/pageSize 做边界校验并限制 pageSize 不超过 100、page 不超过 1000，keyword 中的 LIKE 通配符会先转义避免通配注入。
+ * 6. create 前按 userId 统计未删除笔记数量，超过 MAX_NOTE_COUNT(1000) 抛 PARAM_INVALID，防止单用户无界增长。
  */
 package com.campus.notes.note;
 
@@ -50,6 +51,8 @@ public class NoteService {
     private static final int MAX_TAG_COUNT = 20;
     private static final int MAX_KEYWORD_LENGTH = 100;
     private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_PAGE = 1000;
+    private static final int MAX_NOTE_COUNT = 1000;
     private static final int FIRST_VERSION = 1;
     private static final String INDEX_STATUS_PENDING = "PENDING";
 
@@ -84,6 +87,7 @@ public class NoteService {
             requireOwnedFolder(userId, folderId);
         }
         requireOwnedTags(userId, tagIds);
+        requireBelowNoteLimit(userId);
 
         Note note = new Note();
         note.setUserId(userId);
@@ -212,7 +216,7 @@ public class NoteService {
 
     public NoteListResponse list(Long userId, String keyword, Long folderId, Long tagId,
                                  int page, int pageSize) {
-        if (page < 1 || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+        if (page < 1 || page > MAX_PAGE || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
             throw new BusinessException(ErrorCode.PARAM_INVALID);
         }
         if (folderId != null) {
@@ -242,10 +246,11 @@ public class NoteService {
             query.in(Note::getNoteId, taggedNoteIds);
         }
         if (normalizedKeyword != null) {
+            String likeKeyword = escapeLike(normalizedKeyword);
             query.and(nested -> nested
-                    .like(Note::getTitle, normalizedKeyword)
+                    .like(Note::getTitle, likeKeyword)
                     .or()
-                    .like(Note::getContentMd, normalizedKeyword));
+                    .like(Note::getContentMd, likeKeyword));
         }
         query.orderByDesc(Note::getUpdatedAt)
                 .orderByDesc(Note::getNoteId);
@@ -292,6 +297,16 @@ public class NoteService {
             if (tag == null || !userId.equals(tag.getUserId())) {
                 throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
             }
+        }
+    }
+
+    private void requireBelowNoteLimit(Long userId) {
+        Long count = noteMapper.selectCount(Wrappers.<Note>lambdaQuery()
+                .eq(Note::getUserId, userId)
+                .eq(Note::getIsDeleted, false));
+        if (count != null && count >= MAX_NOTE_COUNT) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "笔记数量已达上限（最多 " + MAX_NOTE_COUNT + " 个）");
         }
     }
 
@@ -358,7 +373,7 @@ public class NoteService {
         return content;
     }
 
-    private static String normalizeKeyword(String keyword) {
+    static String normalizeKeyword(String keyword) {
         if (keyword == null) {
             return null;
         }
@@ -370,5 +385,16 @@ public class NoteService {
             throw new BusinessException(ErrorCode.PARAM_INVALID);
         }
         return trimmed;
+    }
+
+    /**
+     * Escapes LIKE wildcards so user keyword input is matched literally. MySQL's
+     * default LIKE escape character is the backslash, so no explicit ESCAPE clause
+     * is needed.
+     */
+    static String escapeLike(String keyword) {
+        return keyword.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 }

@@ -567,8 +567,42 @@ class NoteServiceTest {
         assertThatThrownBy(() -> noteService.list(USER_ID, null, null, null, 1, 101))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, null, 1001, 20))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
 
         verifyNoInteractions(noteMapper, noteTagMapper, folderMapper, tagMapper);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void listEscapesLikeWildcardsInKeyword() {
+        Page<Note> page = new Page<>(1, 20);
+        page.setTotal(0);
+        page.setRecords(List.of());
+        when(noteMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        noteService.list(USER_ID, "a%b_c\\d", null, null, 1, 20);
+
+        ArgumentCaptor<LambdaQueryWrapper<Note>> wrapperCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(noteMapper).selectPage(any(Page.class), wrapperCaptor.capture());
+        assertThat(wrapperCaptor.getValue().getSqlSegment()).contains("LIKE");
+        assertThat(wrapperCaptor.getValue().getParamNameValuePairs().values())
+                .contains("%a\\%b\\_c\\\\d%");
+    }
+
+    @Test
+    void createRejectsWhenNoteLimitReached() {
+        when(noteMapper.selectCount(any())).thenReturn(1000L);
+
+        assertThatThrownBy(() ->
+                noteService.create(USER_ID, new CreateNoteRequest("标题", "内容", null, null)))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("笔记数量已达上限");
+                });
+        verify(noteMapper, never()).insert(any(Note.class));
     }
 
     @Test

@@ -122,6 +122,18 @@ class FolderServiceTest {
     }
 
     @Test
+    void rejectsCreateWhenFolderLimitReached() {
+        when(folderMapper.selectCount(any())).thenReturn(200L);
+
+        assertThatThrownBy(() -> folderService.create(9L, new CreateFolderRequest("新目录", null)))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("文件夹数量已达上限");
+                });
+        verify(folderMapper, never()).insert(any(Folder.class));
+    }
+
+    @Test
     void rejectsCyclicParentChain() {
         when(folderMapper.selectOne(any()))
                 .thenReturn(folder(2L, 1L, "b"))

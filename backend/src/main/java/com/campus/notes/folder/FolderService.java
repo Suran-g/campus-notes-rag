@@ -2,7 +2,7 @@
  * 文件作用：文件夹的核心业务逻辑，负责创建时的用户隔离、层级深度限制、同级重名校验，以及按用户列出文件夹。
  * 所属层次：业务层（Service）
  * 代码逻辑：
- * 1. create 先由 normalizeName 去空格并校验非空、长度不超过 50，然后通过 requireOwnedFolder 与 depthOf 计算父级深度，超过 MAX_DEPTH(5) 抛 PARAM_INVALID。
+ * 1. create 先由 normalizeName 去空格并校验非空、长度不超过 50，然后通过 requireOwnedFolder 与 depthOf 计算父级深度，超过 MAX_DEPTH(5) 抛 PARAM_INVALID；同时按 userId 统计文件夹总数，超过 MAX_FOLDER_COUNT(200) 抛 PARAM_INVALID。
  * 2. 创建前用 nameExists 按 userId + parentId（父级为空时用 isNull 匹配根目录）+ name 判重，冲突抛 NAME_CONFLICT；insert 时再捕获 DuplicateKeyException 作为并发兜底，防止两端同时创建同名文件夹。
  * 3. 所有查询都带 userId 条件（requireOwnedFolder 同时校验 folderId 与 userId），保证用户只能操作自己的文件夹，越权或不存在统一返回 RESOURCE_NOT_FOUND。
  * 4. depthOf 沿 parentId 链向上遍历，最多循环 MAX_DEPTH 次，从而在父链出现环时也能终止并返回错误，避免死循环。
@@ -26,6 +26,7 @@ public class FolderService {
 
     private static final int MAX_DEPTH = 5;
     private static final int MAX_NAME_LENGTH = 50;
+    private static final int MAX_FOLDER_COUNT = 200;
 
     private final FolderMapper folderMapper;
 
@@ -36,6 +37,8 @@ public class FolderService {
     public FolderResponse create(Long userId, CreateFolderRequest request) {
         String name = normalizeName(request.name());
         Long parentId = request.parentId();
+
+        requireBelowFolderLimit(userId);
 
         int depth = 1;
         if (parentId != null) {
@@ -79,6 +82,15 @@ public class FolderService {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
         return folder;
+    }
+
+    private void requireBelowFolderLimit(Long userId) {
+        Long count = folderMapper.selectCount(
+                Wrappers.<Folder>lambdaQuery().eq(Folder::getUserId, userId));
+        if (count != null && count >= MAX_FOLDER_COUNT) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "文件夹数量已达上限（最多 " + MAX_FOLDER_COUNT + " 个）");
+        }
     }
 
     /**
