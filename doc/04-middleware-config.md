@@ -191,7 +191,7 @@ openssl rand -base64 48
 ### 规则
 
 1. 密钥、密码、API Key 只写在 `.env` 或部署机器的环境变量里，**不进 git、不进镜像、不写进文档**。
-2. `.env` 已在 `.gitignore`；`.env.example` 和 `deploy/env.production.example` 只留空值或 `change-me` 占位。
+2. `.env` 已在 `.gitignore`。`.env.example` 是本地开发模板，带有根目录 Compose 与 `application.yml` 共用的弱默认值（`MYSQL_ROOT_PASSWORD=root123456`、`MYSQL_PASSWORD=campus123456`，MySQL 只映射到 `127.0.0.1`），不能直接用于生产；`deploy/env.production.example` 只留空值或 `change-me` 占位，生产部署必须全部替换。
 3. 生产环境不同用途的密码必须不同：数据库 root 密码、应用数据库密码、JWT 密钥、AI Key 不要复用。
 4. `deploy/.env` 权限设为 `600`，属主是部署用户。
 5. 日志里不打密钥；接口不反显 Key；`AiSettingsResponse` / `RagSettingsResponse` 的 `baseUrl` 仅对 `ADMIN` 返回真实值，非管理员为空串；Ollama 错误响应的 `message` 不包含服务地址，地址只记录在服务端 DEBUG 日志。

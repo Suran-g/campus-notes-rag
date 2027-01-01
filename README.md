@@ -72,8 +72,8 @@
 | 后端 | Java / Spring Boot / Spring Security | 21 / 3.5.16 / 随 Boot |
 | 持久层 | MyBatis-Plus / Flyway / MySQL | 3.5.12 / 随 Boot / 8.0 |
 | 鉴权 | JJWT / EasyCaptcha | 0.12.6 / 1.6.2 |
-| 前端 | Vue / Vue Router / Pinia | 3.5 / 5.3 / 4.0 |
-| 构建 | Vite / TypeScript / Node.js | 8.2 / 6.0 / 22.18+ 或 24.12+ |
+| 前端 | Vue / Vue Router / Pinia | 3.5 / 5.5 / 4.1 |
+| 构建 | Vite / TypeScript / Node.js | 8.3 / 6.0 / 22.18+ 或 24.12+ |
 | UI 与渲染 | Element Plus / md-editor-v3 / ECharts / Mermaid | 2.14 / 7.1 / 6.1 / 12.4 |
 | 向量化 | Ollama `qwen3-embedding:4b` | 2560 维 |
 | 大模型 | DeepSeek / 智谱 GLM | OpenAI 兼容接口 |

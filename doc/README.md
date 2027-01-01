@@ -26,12 +26,12 @@
 
 ## 技术栈与版本
 
-后端版本取自 [backend/pom.xml](../backend/pom.xml)，前端版本取自 [frontend/package.json](../frontend/package.json)。
+后端版本取自 [backend/pom.xml](../backend/pom.xml)，前端版本取自 [frontend/package-lock.json](../frontend/package-lock.json) 的锁定安装版本；`frontend/package.json` 里的 `^` / `~` 范围只表示允许的升级区间，不等于实际安装版本。
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
 | JDK | 21 | `pom.xml` 中 `java.version=21`，编译和运行都必须用 21 |
-| Spring Boot | 3.5.6 | Web、Validation、Security、JDBC |
+| Spring Boot | 3.5.16 | Web、Validation、Security、JDBC |
 | Spring Security | 随 Boot 管理 | 无状态 JWT 鉴权 |
 | MyBatis-Plus | 3.5.12 | 含分页插件 `mybatis-plus-jsqlparser` |
 | Flyway | 随 Boot 管理 | `flyway-core` + `flyway-mysql`，启动时自动迁移 |
@@ -39,13 +39,15 @@
 | JJWT | 0.12.6 | HS256 签发与校验 |
 | Maven | 3.9.9（经 `./mvnw` 引导，wrapper 3.3.4） | 不依赖本机 Maven 版本 |
 | Node.js | `^22.18.0 \|\| >=24.12.0` | 见 `package.json` 的 `engines` |
-| Vue / Vue Router / Pinia | 3.5.x / 5.3.x / 4.0.x | 前端框架与状态管理 |
-| Vite / TypeScript | 8.2.x / 6.0.x | 构建与类型检查 |
-| Element Plus / md-editor-v3 / ECharts | 2.14.x / 7.1.x / 6.1.x | UI、Markdown 编辑器、图谱 |
+| Vue / Vue Router / Pinia | 3.5.46 / 5.5.1 / 4.1.0 | 前端框架与状态管理 |
+| Vite / TypeScript | 8.3.8 / 6.0.3 | 构建与类型检查 |
+| Element Plus / md-editor-v3 / ECharts | 2.14.8 / 7.1.1 / 6.1.0 | UI、Markdown 编辑器、图谱 |
 | Ollama | 未在项目中锁定版本（本地实测 0.40.x） | 需支持 `/api/embed`；模型 `qwen3-embedding:4b`，维度 2560 |
 | AI 服务 | DeepSeek 或智谱 GLM | 走 OpenAI 兼容的 `/chat/completions` |
 
 没有引入的东西（排查时别去找）：Redis、RabbitMQ / Kafka、Nacos / 配置中心、Actuator、Swagger / springdoc、定时任务框架、Elasticsearch。语义检索是 Java 内存里算余弦相似度，没有向量数据库。
+
+> 前端版本列是 `package-lock.json` 的当前锁定值，与关于页“依赖与许可”表一致；升级依赖后请同步更新本表、关于页依赖表与 `THIRD_PARTY_NOTICES.md`。例如 `package.json` 写 Vite `^8.2.2`，实际安装为 `8.3.8`。
 
 ## 仓库结构
 
@@ -74,7 +76,7 @@ campus-notes-rag/
 │       ├── main/resources/
 │       │   ├── application.yml
 │       │   └── db/migration/     # Flyway V1–V7
-│       └── test/                 # 41 个测试类，含 4 个 @SpringBootTest 集成测试
+│       └── test/                 # 44 个测试类，含 4 个 @SpringBootTest 集成测试
 ├── frontend/                     # Vue 3 + Vite
 │   ├── src/api/                  # 与后端一一对应的请求封装
 │   ├── src/views/                # 笔记、图谱、检索、AI、资料、设置、关于
@@ -129,7 +131,7 @@ FLUSH PRIVILEGES;
 docker compose up -d          # 在仓库根目录执行
 ```
 
-它只把 3306 映射到 `127.0.0.1`（同网段其他主机连不上），库名、账号、密码和 `application.yml` 的默认值一致；`MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` 可在 `.env` 中覆盖。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V6`。
+它只把 3306 映射到 `127.0.0.1`（同网段其他主机连不上），库名、账号、密码和 `application.yml` 的默认值一致；`MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` 可在 `.env` 中覆盖。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V7`。
 
 ### 2. 准备 .env
 
@@ -281,7 +283,7 @@ CI 里由 MySQL service 容器自动创建这个库。
 
 ## 安全与提交约定
 
-- 所有密钥、密码只放 `.env` 或部署机器的环境变量。`.env` 已 gitignore；`.env.example`、`deploy/env.production.example` 只允许空值或 `change-me` 占位。
+- 所有密钥、密码只放 `.env` 或部署机器的环境变量。`.env` 已 gitignore；`.env.example` 是本地开发模板，只带根目录 Compose 在本机使用的弱默认值（MySQL 只绑定 `127.0.0.1`，不得直接用于生产）；`deploy/env.production.example` 只允许空值或 `change-me` 占位，生产必须全部替换。
 - `uploads/`、`node_modules/`、`dist/`、`target/` 都不进 git。
 - 改接口、加配置、动表结构时，同一个 PR 里更新 `doc/` 下对应文档。
 - 上线前按 [05-deployment-ops.md](05-deployment-ops.md) 的安全清单过一遍：HTTPS、只暴露 80/443、数据库和后端不映射公网端口、备份可用；普通用户看不到内部 AI/Ollama 服务地址（`baseUrl` 仅 ADMIN 返回真实值）。
@@ -296,5 +298,6 @@ CI 里由 MySQL service 容器自动创建这个库。
 4. 新增/修改迁移脚本：更新 `03-database.md` 的表结构和 ER 图。
 5. 改构建、部署、端口、卷：更新 `05-deployment-ops.md`。
 6. 本文档里的命令和路径如果跑不通，直接在本 PR 修正，不要留到下次。
+7. 升级依赖或发版：核对本文档版本表、关于页依赖表和 `THIRD_PARTY_NOTICES.md` 是否与 `package-lock.json` / `pom.xml` 一致。
 
 文档只写“当前状态”和“为什么这样做”，不抄会频繁变化的实现细节；具体实现以代码为准，文档负责指路。
