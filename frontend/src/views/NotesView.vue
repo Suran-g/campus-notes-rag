@@ -11,6 +11,7 @@ import { useNotesStore } from '@/stores/notes'
 import { getRagSettings, type RagSettings } from '@/api/rag'
 import { workspace } from '@/state/workspace'
 import { toErrorMessage } from '@/utils/errors'
+import { preferredScrollBehavior } from '@/utils/motion'
 import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
 
 interface NoteSavePayload {
@@ -328,7 +329,7 @@ function scrollToHeading(text: string) {
   if (!root) return
   for (const element of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
     if (element.textContent?.trim() === text) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      element.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' })
       return
     }
   }

@@ -15,6 +15,7 @@ import { getGraph } from '@/api/graph'
 import type { GraphData } from '@/api/graph'
 import { isDark } from '@/state/theme'
 import { toErrorMessage } from '@/utils/errors'
+import { onReducedMotionChange, prefersReducedMotion } from '@/utils/motion'
 import {
   buildGraphLinks,
   computeGraphStats,
@@ -64,6 +65,10 @@ function readToken(name: string): string | undefined {
 }
 
 function buildOption(data: GraphData): GraphOption {
+  // With reduced motion the force layout is solved synchronously during render
+  // (no step-by-step force animation) and all ECharts transitions are off, so
+  // the chart is painted once in its final state.
+  const reducedMotion = prefersReducedMotion()
   const degree = new Map<string, number>()
   for (const edge of data.edges) {
     degree.set(edge.sourceNoteId, (degree.get(edge.sourceNoteId) ?? 0) + 1)
@@ -79,6 +84,7 @@ function buildOption(data: GraphData): GraphOption {
   const inkFaint = readToken('--cn-ink-3')
 
   return {
+    animation: !reducedMotion,
     tooltip: {
       trigger: 'item',
       confine: true,
@@ -134,6 +140,7 @@ function buildOption(data: GraphData): GraphOption {
           gravity: 0.03,
           friction: 0.2,
           initLayout: 'circular',
+          layoutAnimation: !reducedMotion,
         },
         data: data.nodes.map((node) => ({
           id: node.noteId,
@@ -169,6 +176,8 @@ function handleChartHover(params: ECElementEvent) {
 function handleResize() {
   chart.value?.resize()
 }
+
+let stopReducedMotionWatch: (() => void) | null = null
 
 // 颜色是 setOption 时读 token 得到的，主题切换后必须重画一次（节点 / 连线 / 标签 /
 // tooltip 才会跟着换）。`state/theme` 先落 `dark` class 再改响应式状态，所以这里读到的
@@ -210,11 +219,18 @@ async function loadGraph() {
 
 onMounted(() => {
   window.addEventListener('resize', handleResize)
+  // 系统「减少动态效果」开关变化时按新偏好重画：打开时力导向立刻停住并跳到最终布局，
+  // 关闭时恢复正常的布局动画。
+  stopReducedMotionWatch = onReducedMotionChange(() => {
+    chart.value?.setOption(buildOption(graph.value))
+  })
   void loadGraph()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  stopReducedMotionWatch?.()
+  stopReducedMotionWatch = null
   chart.value?.dispose()
   chart.value = null
 })

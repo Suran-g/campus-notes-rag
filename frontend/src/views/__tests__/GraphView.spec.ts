@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus, { ElMessage } from 'element-plus'
 import GraphView from '@/views/GraphView.vue'
 import { setTheme } from '@/state/theme'
@@ -48,6 +48,21 @@ function createChart() {
 
 let chart: ReturnType<typeof createChart>
 
+function stubReducedMotion(matches: boolean) {
+  const listeners = new Set<(event: MediaQueryListEvent) => void>()
+  const query = {
+    matches,
+    addEventListener: vi.fn((type: string, listener: (event: MediaQueryListEvent) => void) => {
+      if (type === 'change') listeners.add(listener)
+    }),
+    removeEventListener: vi.fn((type: string, listener: (event: MediaQueryListEvent) => void) => {
+      if (type === 'change') listeners.delete(listener)
+    }),
+  }
+  vi.stubGlobal('matchMedia', vi.fn(() => query))
+  return { query, listeners }
+}
+
 function mountView() {
   return mount(GraphView, {
     global: {
@@ -79,6 +94,10 @@ describe('GraphView', () => {
     vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
     // 主题是模块级状态：每个用例从浅色开始。
     setTheme('light')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('waits for the graph before drawing anything', async () => {
@@ -216,5 +235,50 @@ describe('GraphView', () => {
 
     expect(chart.setOption).toHaveBeenCalledTimes(2)
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('keeps the force layout animated when the user allows motion', async () => {
+    stubReducedMotion(false)
+    mountView()
+    await flushPromises()
+
+    const option = chart.setOption.mock.calls[0]![0] as {
+      animation: boolean
+      series: { force: { layoutAnimation: boolean } }[]
+    }
+    expect(option.animation).toBe(true)
+    expect(option.series[0]!.force.layoutAnimation).toBe(true)
+  })
+
+  it('paints the graph in its final state when the system asks for reduced motion', async () => {
+    stubReducedMotion(true)
+    mountView()
+    await flushPromises()
+
+    const option = chart.setOption.mock.calls[0]![0] as {
+      animation: boolean
+      series: { force: { layoutAnimation: boolean } }[]
+    }
+    expect(option.animation).toBe(false)
+    expect(option.series[0]!.force.layoutAnimation).toBe(false)
+  })
+
+  it('redraws without animation when the reduced-motion preference changes', async () => {
+    const { query, listeners } = stubReducedMotion(false)
+    mountView()
+    await flushPromises()
+    expect(chart.setOption).toHaveBeenCalledTimes(1)
+
+    query.matches = true
+    for (const listener of listeners) listener({ matches: true } as MediaQueryListEvent)
+    await flushPromises()
+
+    expect(chart.setOption).toHaveBeenCalledTimes(2)
+    const option = chart.setOption.mock.calls[1]![0] as {
+      animation: boolean
+      series: { force: { layoutAnimation: boolean } }[]
+    }
+    expect(option.animation).toBe(false)
+    expect(option.series[0]!.force.layoutAnimation).toBe(false)
   })
 })

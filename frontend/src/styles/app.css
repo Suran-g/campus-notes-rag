@@ -162,3 +162,58 @@ body {
     padding-top: 56px !important;
   }
 }
+
+/*
+ * Touch targets (WCAG 2.5.8, Target Size (Minimum) — 24×24 CSS px).
+ *
+ * Element Plus renders text links (`el-button link`) and tag close icons at
+ * roughly 20px and 14px tall. They stay visually the same size; only the hit
+ * area grows to at least 28px / 24px. `button.el-button.is-link` and
+ * `.el-tag .el-tag__close` are a notch more specific than the library rules,
+ * which the on-demand import plugin injects after this file.
+ */
+button.el-button.is-link {
+  min-height: 28px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.el-tag .el-tag__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+}
+
+/*
+ * Reduced motion.
+ *
+ * With the system preference set, every transition/animation snaps to its end
+ * state: Element Plus drawers, poppers and messages, the app status bar
+ * fade-out, the editor and progress transitions. Loading indicators are the one
+ * deliberate exception — they are status feedback rather than decoration, so
+ * they keep moving (slower) instead of freezing into something that looks
+ * stuck. JavaScript-driven motion (the ECharts force layout and smooth anchor
+ * scrolling) is handled in `utils/motion.ts`.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .el-loading-spinner .circular,
+  .el-loading-spinner .path,
+  .el-icon.is-loading {
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

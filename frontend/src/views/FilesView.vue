@@ -799,7 +799,7 @@ onMounted(loadFiles)
 .col-handle {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .drag-handle,
@@ -807,8 +807,9 @@ onMounted(loadFiles)
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 24px;
+  /* 触控目标 ≥24×24（WCAG 2.5.8）：图标大小不变，只放大按钮命中区。 */
+  width: 28px;
+  height: 28px;
   padding: 0;
   color: var(--cn-ink-3);
   cursor: grab;
@@ -837,6 +838,7 @@ onMounted(loadFiles)
 
 .order-buttons {
   display: inline-flex;
+  gap: 2px;
 }
 
 .order-button {
@@ -992,7 +994,10 @@ onMounted(loadFiles)
       'handle name actions'
       'meta meta meta';
     row-gap: 6px;
-    padding: 10px 12px;
+    /* 手柄/排序按钮放大到 28×28 后多占约 22px；把行内左右留白与列间距收紧
+       一点，390 宽下短文件名仍能完整显示（名字列 110px → 约 104px，不再被省略）。 */
+    column-gap: 8px;
+    padding: 10px 8px;
   }
 
   .col-handle {
@@ -1034,4 +1039,5 @@ onMounted(loadFiles)
     gap: 12px;
   }
 }
+
 </style>

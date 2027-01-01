@@ -621,6 +621,39 @@ describe('NotesView side panel', () => {
     wrapper.unmount()
   })
 
+  it('jumps to a heading without smooth scrolling when motion is reduced', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
+    try {
+      const store = useNotesStore()
+      store.selectedNote = {
+        ...noteA,
+        contentMd: '# 极限\n\n## 定义\n\n正文',
+      }
+      const wrapper = mountView({ attachTo: document.body })
+      await flushPromises()
+
+      const heading = document.createElement('h2')
+      heading.textContent = '定义'
+      const scrollIntoView = vi.fn()
+      heading.scrollIntoView = scrollIntoView
+      wrapper.find('.note-editor-panel').element.appendChild(heading)
+
+      await wrapper.findAll('.toc li')[1]!.trigger('click')
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' })
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('shows an outline hint when the open note has no headings', async () => {
     const store = useNotesStore()
     store.selectedNote = { ...noteA, contentMd: '只有正文' }

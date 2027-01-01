@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { useAuthStore } from '@/stores/auth'
+import { preferredScrollBehavior } from '@/utils/motion'
 
 interface Dependency {
   name: string
@@ -265,7 +266,7 @@ const architectureLayers: ArchitectureLayer[] = [
 function jumpTo(id: string) {
   const target = workspace.value?.querySelector<HTMLElement>(`#${id}`)
   if (target && typeof target.scrollIntoView === 'function') {
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    target.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'start' })
   }
 }
 </script>
@@ -714,7 +715,11 @@ function jumpTo(id: string) {
 }
 
 .toc-link {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 4px 0;
   font: inherit;
   color: var(--cn-ink-2);
   text-align: left;

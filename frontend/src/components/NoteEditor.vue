@@ -491,6 +491,10 @@ onBeforeUnmount(() => {
 }
 
 .markdown-editor :deep(.wiki-link) {
+  /* 行内链接的字号保持 14px，上下各补 5px 内边距把命中区抬到 26px；
+     负外边距抵消高度差，段落的行高与换行位置不变。 */
+  padding: 5px 2px;
+  margin: -1px -2px;
   color: var(--el-color-primary);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -499,6 +503,16 @@ onBeforeUnmount(() => {
 
 .markdown-editor :deep(.wiki-link:hover) {
   color: var(--el-color-primary-dark-2);
+}
+
+/* 预览里的任务复选框是只读的（disabled），原尺寸 13×13 低于 24px 触控目标；
+   这里只放大控件本身与左右留白，保持「已勾选/未勾选」的原生语义。 */
+.markdown-editor :deep(.task-list-item-checkbox) {
+  width: 24px;
+  height: 24px;
+  margin-inline-start: -2em;
+  margin-inline-end: 0.35em;
+  vertical-align: middle;
 }
 
 .editor-empty {
