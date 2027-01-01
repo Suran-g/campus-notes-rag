@@ -130,6 +130,11 @@ watch(
   () => props.modelValue,
   async (open) => {
     if (!open) return
+    // The palette can be opened from any route (or a deep link); make sure the
+    // note list is available instead of showing a misleading "no matches".
+    if (!notes.notes.length && !notes.loading) {
+      void notes.loadWorkspace().catch(() => {})
+    }
     query.value = ''
     activeIndex.value = 0
     await nextTick()
@@ -177,7 +182,9 @@ watch(query, () => {
               <kbd v-if="item.kbd">{{ item.kbd }}</kbd>
             </button>
           </template>
-          <p v-if="!items.length" class="cn-palette-empty">没有匹配的结果</p>
+          <p v-if="!items.length" class="cn-palette-empty">
+            {{ notes.loading ? '正在加载笔记…' : '没有匹配的结果' }}
+          </p>
         </div>
 
         <div class="cn-palette-foot">↑↓ 选择 · ↵ 打开 · esc 关闭</div>
@@ -313,6 +320,29 @@ watch(query, () => {
 
   .cn-palette-foot {
     display: none;
+  }
+}
+
+/*
+ * 矮视口（例如 844×390 / 915×412 横屏手机）：只按宽度判断会漏掉这类窗口。
+ * 让面板整体受视口高度约束，条目区内部滚动，末尾命令仍然可达。
+ */
+@media (max-height: 640px) {
+  .cn-mask {
+    padding-top: 8vh;
+    overflow-y: auto;
+  }
+
+  .cn-palette {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 16vh);
+  }
+
+  .cn-palette-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
   }
 }
 </style>

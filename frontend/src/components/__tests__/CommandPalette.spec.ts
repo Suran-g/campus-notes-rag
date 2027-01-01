@@ -2,7 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import CommandPalette from '@/components/CommandPalette.vue'
-import { createNote as createNoteApi, getNote, listNotes } from '@/api/notes'
+import { createNote as createNoteApi, getNote, listFolders, listNotes, listTags } from '@/api/notes'
 import { useNotesStore } from '@/stores/notes'
 import { THEME_STORAGE_KEY, initTheme } from '@/state/theme'
 import type { NoteDetail, NoteSummary } from '@/api/notes'
@@ -188,6 +188,19 @@ describe('CommandPalette', () => {
     expect(text).toContain('最近笔记')
     expect(text).toContain('极限与连续')
     expect(text).toContain('不定积分')
+  })
+
+  it('loads the note list when opened on a route where the notes store is empty', async () => {
+    useNotesStore(pinia).notes = []
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [limitNote], total: 1, page: 1 })
+
+    await openPalette(pinia)
+    await flushPromises()
+
+    expect(listNotes).toHaveBeenCalled()
+    expect(dialog().textContent).toContain('极限与连续')
   })
 
   it('switches the theme from its command and persists the choice', async () => {

@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ElementPlus from 'element-plus'
 import NotesView from '@/views/NotesView.vue'
@@ -29,9 +29,13 @@ vi.mock('@/api/rag', () => ({
   getRagSettings: vi.fn(),
 }))
 
+const routeQuery = vi.hoisted(() => ({
+  current: {} as Record<string, string | undefined>,
+}))
+
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
-  useRoute: () => ({ query: {} }),
+  useRoute: () => ({ query: routeQuery.current }),
 }))
 
 const noteA: NoteDetail = {
@@ -837,5 +841,42 @@ describe('NotesView column collapse', () => {
 
     expect(wrapper.find('.explorer-panel').exists()).toBe(false)
     expect(wrapper.find('.side-panel').exists()).toBe(false)
+  })
+})
+
+describe('NotesView deep link query changes', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    routeQuery.current = {}
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({
+      items: [
+        { noteId: 'n1', title: '极限', folderId: null, updatedAt: '2026-11-26T12:00:00', version: 1 },
+        { noteId: 'n2', title: '积分', folderId: null, updatedAt: '2026-11-26T12:00:00', version: 1 },
+      ],
+      total: 2,
+      page: 1,
+    })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('opens the note when ?note changes without remounting the notes page', async () => {
+    const store = useNotesStore()
+    const openNote = vi.spyOn(store, 'openNote').mockResolvedValue(noteB)
+    routeQuery.current = reactive({ note: undefined })
+    mountView()
+    await flushPromises()
+    openNote.mockClear()
+
+    routeQuery.current.note = 'n2'
+    await flushPromises()
+
+    expect(openNote).toHaveBeenCalledWith('n2')
+    routeQuery.current = {}
   })
 })

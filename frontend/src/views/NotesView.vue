@@ -372,6 +372,19 @@ onMounted(async () => {
   await loadRag()
 })
 
+// Deep links update the query while NotesView stays mounted (for example when
+// another note is chosen from the command palette). Open that note instead of
+// leaving the old title/body on screen with only the URL changed.
+watch(
+  () => route.query.note,
+  async (noteId) => {
+    if (typeof noteId !== 'string' || !noteId) return
+    const target = notes.notes.find((note) => note.noteId === noteId)
+    if (!target || notes.selectedNote?.noteId === target.noteId) return
+    await runNotesAction(() => notes.openNote(target.noteId))
+  },
+)
+
 onBeforeUnmount(() => {
   workspace.trail = []
   workspace.dirty = false
