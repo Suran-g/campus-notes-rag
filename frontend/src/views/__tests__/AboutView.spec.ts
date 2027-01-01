@@ -186,6 +186,25 @@ describe('AboutView', () => {
     expect(contentBlocks(wrapper).every((block) => block.length > 0)).toBe(true)
   })
 
+  it('gives anonymous visitors a way back to login and register', async () => {
+    const wrapper = await mountView()
+    const nav = wrapper.find('nav[aria-label="匿名关于页导航"]')
+
+    expect(nav.exists()).toBe(true)
+    const links = nav.findAllComponents({ name: 'RouterLink' })
+    expect(links.map((link: { text(): string }) => link.text())).toEqual(['返回登录', '注册'])
+    expect(links.map((link: { props(name: string): unknown }) => link.props('to'))).toEqual([
+      { name: 'login' },
+      { name: 'register' },
+    ])
+  })
+
+  it('does not add the anonymous return navigation for signed-in users', async () => {
+    const wrapper = await mountView({ signedIn: true })
+
+    expect(wrapper.find('nav[aria-label="匿名关于页导航"]').exists()).toBe(false)
+  })
+
   it('keeps the shell and the side panel for signed-in users', async () => {
     const wrapper = await mountView({ signedIn: true })
 

@@ -281,6 +281,18 @@ function jumpTo(id: string) {
     :class="standalone ? 'about-standalone' : undefined"
     :fluid="standalone ? undefined : true"
   >
+    <!--
+      The standalone page has no application shell, so it carries its own way
+      back to the auth screens. The login page links here, and this is the
+      return path.
+    -->
+    <nav v-if="standalone" class="about-standalone-nav" aria-label="匿名关于页导航">
+      <RouterLink :to="{ name: 'login' }" class="about-standalone-link is-primary">
+        返回登录
+      </RouterLink>
+      <RouterLink :to="{ name: 'register' }" class="about-standalone-link">注册</RouterLink>
+    </nav>
+
     <div ref="workspace" class="about-workspace" :class="{ 'is-standalone': standalone }">
       <section class="about-main">
         <div class="about-head">
@@ -815,6 +827,48 @@ function jumpTo(id: string) {
   min-height: 100dvh;
   padding: 32px 16px 48px;
   background: var(--cn-canvas);
+}
+
+/* 匿名页没有应用外壳，页头只保留返回登录 / 注册两个入口。 */
+.about-standalone-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 960px;
+  margin: 0 auto 12px;
+}
+
+.about-standalone-link {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cn-ink-2);
+  text-decoration: none;
+  background: var(--cn-surface);
+  border: 1px solid var(--cn-line);
+  border-radius: var(--cn-r-pill);
+}
+
+.about-standalone-link:hover {
+  color: var(--cn-blue);
+  border-color: var(--cn-line-strong);
+}
+
+.about-standalone-link.is-primary {
+  color: #fff;
+  background: var(--cn-grad);
+  border-color: transparent;
+}
+
+.about-standalone-link.is-primary:hover {
+  color: #fff;
 }
 
 .about-workspace.is-standalone {
