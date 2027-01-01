@@ -6,6 +6,8 @@ import { sanitizeHtml } from '@/utils/markdown'
 import { workspace } from '@/state/workspace'
 import { theme } from '@/state/theme'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
+import { CopyDocument, Link } from '@element-plus/icons-vue'
+import type { ExposeParam } from 'md-editor-v3'
 
 const props = defineProps<{
   note: NoteDetail | null
@@ -28,6 +30,7 @@ const emit = defineEmits<{
   'open-note': [noteId: string]
   'open-wiki': [title: string]
   'dirty-change': [dirty: boolean]
+  'copy-link': []
 }>()
 
 const title = ref('')
@@ -36,6 +39,8 @@ const folderId = ref<string | null>(null)
 const tagIds = ref<string[]>([])
 type EditorMode = 'split' | 'edit' | 'preview'
 const mode = ref<EditorMode>('split')
+const editorRef = ref<ExposeParam | null>(null)
+const helpPopoverRef = ref<{ hide: () => void } | null>(null)
 
 // The editor form is local so typing never mutates the store's selected note.
 // Reset it whenever another note is opened (or the selection is cleared).
@@ -97,6 +102,35 @@ function handleSave() {
     tagIds: [...tagIds.value],
     version: note.version,
   })
+}
+
+const WIKI_LINK_TEMPLATE = '[[标题]]'
+
+// Inserts the wiki-link template at the caret when the CodeMirror view is
+// available; in preview mode (or a stubbed editor) it appends to the draft so
+// the action still works instead of silently doing nothing.
+function insertWikiTemplate() {
+  const snippet = WIKI_LINK_TEMPLATE
+  const view = editorRef.value?.getEditorView?.()
+  if (view) {
+    const { from, to } = view.state.selection.main
+    view.dispatch({
+      changes: { from, to, insert: snippet },
+      // Select the placeholder so typing immediately replaces “标题”.
+      selection: { anchor: from + 2, head: from + 4 },
+    })
+    view.focus()
+  } else {
+    const current = contentMd.value
+    const separator = current && !current.endsWith('\n') ? '\n' : ''
+    contentMd.value = `${current}${separator}${snippet}`
+  }
+  helpPopoverRef.value?.hide()
+}
+
+function handleCopyFromHelp() {
+  helpPopoverRef.value?.hide()
+  emit('copy-link')
 }
 
 function handleDelete() {
@@ -235,6 +269,73 @@ onBeforeUnmount(() => {
           <span v-if="workspace.dirty" class="title-dirty">
             <i class="title-dirty-dot" aria-hidden="true"></i>未保存
           </span>
+
+          <div class="title-tools">
+            <el-popover
+              ref="helpPopoverRef"
+              placement="bottom-end"
+              :width="340"
+              trigger="click"
+              popper-class="wiki-help-popper"
+            >
+              <template #reference>
+                <button
+                  type="button"
+                  class="title-tool"
+                  aria-label="双链帮助"
+                  title="双链帮助：如何用 [[标题]] 链接其它笔记"
+                >
+                  <el-icon><Link /></el-icon>
+                  <span class="title-tool-text">双链</span>
+                </button>
+              </template>
+
+              <div class="wiki-help" role="region" aria-label="双链语法帮助">
+                <p class="wiki-help-title">在正文中用双链引用其它笔记</p>
+                <ul class="wiki-help-list">
+                  <li>
+                    <code>[[标题]]</code>
+                    <span>按标题链接；同名时优先当前笔记所在文件夹里的那篇</span>
+                  </li>
+                  <li>
+                    <code>[[文件夹/标题]]</code>
+                    <span>
+                      用文件夹路径区分同名笔记（不区分大小写），如
+                      <code>[[生物/化学/笛卡尔积]]</code>
+                    </span>
+                  </li>
+                  <li>
+                    <code>[[标题|显示文字]]</code>
+                    <span>给链接换一个显示文字</span>
+                  </li>
+                  <li>
+                    <code>[[标题#章节]]</code>
+                    <span><code>#</code> 及之后不参与匹配，链接仍打开整篇笔记</span>
+                  </li>
+                </ul>
+                <p class="wiki-help-note">
+                  代码块和行内代码中的 <code>[[…]]</code> 不算链接；目标不存在或重名时保存只提示，不会阻止保存。
+                </p>
+                <div class="wiki-help-actions">
+                  <el-button type="primary" size="small" @click="insertWikiTemplate">
+                    插入 [[标题]] 模板
+                  </el-button>
+                  <el-button size="small" @click="handleCopyFromHelp">复制笔记链接</el-button>
+                </div>
+              </div>
+            </el-popover>
+
+            <button
+              type="button"
+              class="title-tool"
+              aria-label="复制笔记链接"
+              title="复制这篇笔记的链接"
+              @click="emit('copy-link')"
+            >
+              <el-icon><CopyDocument /></el-icon>
+              <span class="title-tool-text">复制链接</span>
+            </button>
+          </div>
         </div>
 
         <div class="editor-toolbar">
@@ -309,6 +410,7 @@ onBeforeUnmount(() => {
         <MdEditor
           v-else
           :key="mode"
+          ref="editorRef"
           v-model="contentMd"
           class="markdown-editor"
           language="zh-CN"
@@ -379,6 +481,122 @@ onBeforeUnmount(() => {
   height: 7px;
   background: currentcolor;
   border-radius: 50%;
+}
+
+/* ── 标题右侧：双链帮助 + 复制笔记链接 ── */
+.title-tools {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.title-tool {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--cn-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--cn-surface-2);
+  border: 1px solid var(--cn-line);
+  border-radius: var(--cn-r-md);
+}
+
+.title-tool:hover {
+  color: var(--cn-blue);
+  border-color: color-mix(in srgb, var(--cn-ink-3) 35%, var(--cn-surface));
+}
+
+.title-tool:focus-visible {
+  outline: 2px solid var(--cn-blue);
+  outline-offset: 2px;
+}
+
+.title-tool :deep(.el-icon) {
+  font-size: 14px;
+}
+
+/* 窄屏只留图标（仍有 aria-label / title），给标题输入框让出宽度。 */
+@media (max-width: 380px) {
+  .title-tool {
+    padding: 0 8px;
+  }
+
+  .title-tool-text {
+    display: none;
+  }
+}
+
+:global(.wiki-help-popper) {
+  max-width: calc(100vw - 24px);
+}
+
+.wiki-help {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cn-ink-2);
+}
+
+.wiki-help-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.wiki-help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.wiki-help-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wiki-help code {
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--cn-ink);
+  overflow-wrap: anywhere;
+  background: var(--cn-surface-2);
+  border-radius: 4px;
+}
+
+.wiki-help-list li > code {
+  align-self: flex-start;
+}
+
+.wiki-help-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--cn-ink-3);
+}
+
+.wiki-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.wiki-help-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 /*

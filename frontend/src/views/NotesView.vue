@@ -11,6 +11,8 @@ import { useNotesStore } from '@/stores/notes'
 import { getRagSettings, type RagSettings } from '@/api/rag'
 import { workspace } from '@/state/workspace'
 import { toErrorMessage } from '@/utils/errors'
+import { copyTextToClipboard } from '@/utils/clipboard'
+import { buildNoteLink } from '@/utils/noteLink'
 import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
 
 interface NoteSavePayload {
@@ -107,6 +109,28 @@ async function handleSelectTag(tagId: string) {
 
 async function handleSearch(keyword: string) {
   await runNotesAction(() => notes.setKeyword(keyword))
+}
+
+async function handleCopyNoteLink() {
+  const note = notes.selectedNote
+  if (!note) return
+  const link = buildNoteLink(window.location.href, note.noteId)
+  const copied = await copyTextToClipboard(link)
+  if (copied) {
+    ElMessage.success('笔记链接已复制')
+    return
+  }
+  // Clipboard APIs unavailable or denied: show the URL in a selectable input so
+  // the user can still copy it manually instead of getting a silent failure.
+  try {
+    await ElMessageBox.prompt('浏览器无法自动复制，请手动复制下面的链接：', '复制笔记链接', {
+      inputValue: link,
+      confirmButtonText: '关闭',
+      showCancelButton: false,
+    })
+  } catch {
+    // Closing the fallback dialog is not an error.
+  }
 }
 
 async function confirmDiscardDirty(action: '切换' | '新建'): Promise<boolean> {
@@ -430,6 +454,7 @@ onBeforeUnmount(() => {
           @open-note="handleSelectNote"
           @open-wiki="handleOpenWiki"
           @dirty-change="editorDirty = $event"
+          @copy-link="handleCopyNoteLink"
         />
       </section>
 
@@ -451,6 +476,9 @@ onBeforeUnmount(() => {
 
         <section v-if="notes.selectedNote">
           <h4>链接</h4>
+          <p class="side-link-hint">
+            在正文写 <code>[[标题]]</code> 可链接其它笔记；标题旁的「双链」有语法示例，「复制链接」可分享当前笔记。
+          </p>
           <div class="side-links">
             <span class="side-link-label">出链</span>
             <button
@@ -684,6 +712,21 @@ onBeforeUnmount(() => {
 .side-link-label {
   font-size: 11px;
   color: var(--cn-ink-3);
+}
+
+.side-link-hint {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--cn-ink-3);
+}
+
+.side-link-hint code {
+  padding: 1px 4px;
+  font-size: 11px;
+  color: var(--cn-ink-2);
+  background: var(--cn-surface-2);
+  border-radius: 4px;
 }
 
 .side-link {

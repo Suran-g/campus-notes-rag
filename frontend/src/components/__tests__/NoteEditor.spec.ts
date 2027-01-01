@@ -1,4 +1,4 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import ElementPlus, { ElSelect } from 'element-plus'
@@ -7,6 +7,14 @@ import { workspace } from '@/state/workspace'
 import { setTheme } from '@/state/theme'
 import { sanitizeHtml } from '@/utils/markdown'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
+
+type FakeEditorView = {
+  state: { selection: { main: { from: number; to: number } } }
+  dispatch: (spec: unknown) => void
+  focus: () => void
+}
+
+let mockEditorView: FakeEditorView | undefined
 
 vi.mock('md-editor-v3', async () => {
   const { defineComponent, h } = await import('vue')
@@ -25,7 +33,9 @@ vi.mock('md-editor-v3', async () => {
         footers: { type: Array, default: undefined },
       },
       emits: ['update:modelValue'],
-      setup(props, { emit }) {
+      setup(props, { emit, expose }) {
+        // Expose the same view hook the real editor uses for cursor insertion.
+        expose({ getEditorView: () => mockEditorView })
         // The real editor hides its native scrollbars and scrolls these two
         // containers, so the stub renders them for the at-top checks.
         return () =>
@@ -148,6 +158,8 @@ describe('NoteEditor', () => {
   beforeEach(() => {
     workspace.dirty = false
     workspace.editorAtTop = true
+    mockEditorView = undefined
+    document.body.innerHTML = ''
     // jsdom leaves `matchMedia` undefined; keep it that way unless a test stubs it.
     Reflect.deleteProperty(window, 'matchMedia')
     // 主题是模块级状态：每个用例从浅色开始。
@@ -260,6 +272,117 @@ describe('NoteEditor', () => {
     await findButtonByText(wrapper, '删除').trigger('click')
 
     expect(wrapper.emitted('delete')).toEqual([[{ noteId: 'n1', version: 3 }]])
+  })
+
+  /** Element Plus opens/hides the popper on a timer, so let it tick in jsdom. */
+  function waitForPopper() {
+    return new Promise((resolve) => setTimeout(resolve, 60))
+  }
+
+  function helpPopperHidden(): boolean | null {
+    const popper = document.body.querySelector<HTMLElement>('.wiki-help-popper')
+    if (!popper) return null
+    return popper.getAttribute('aria-hidden') === 'true' || popper.style.display === 'none'
+  }
+
+  async function openWikiHelp(wrapper: ReturnType<typeof mountEditor>) {
+    await wrapper.find('button[aria-label="双链帮助"]').trigger('click')
+    await nextTick()
+    await flushPromises()
+    await waitForPopper()
+    return document.body.querySelector<HTMLElement>('.wiki-help')
+  }
+
+  async function clickHelpAction(label: string) {
+    const button = [...document.body.querySelectorAll<HTMLButtonElement>('.wiki-help-actions button')].find(
+      (item) => item.textContent?.includes(label),
+    )
+    if (!button) throw new Error(`help action ${label} not found`)
+    button.click()
+    await nextTick()
+    await flushPromises()
+    await waitForPopper()
+  }
+
+  it('offers wiki-link help and copy-link actions next to the title', () => {
+    const wrapper = mountEditor()
+    const tools = wrapper.find('.title-tools')
+
+    expect(tools.exists()).toBe(true)
+    expect(tools.findAll('button').map((button) => button.attributes('aria-label'))).toEqual([
+      '双链帮助',
+      '复制笔记链接',
+    ])
+  })
+
+  it('emits copy-link from the copy button', async () => {
+    const wrapper = mountEditor()
+
+    await wrapper.find('button[aria-label="复制笔记链接"]').trigger('click')
+
+    expect(wrapper.emitted('copy-link')).toEqual([[]])
+  })
+
+  it('opens the wiki-link help and documents the parser rules', async () => {
+    const wrapper = mountEditor()
+
+    const help = await openWikiHelp(wrapper)
+
+    expect(help).not.toBeNull()
+    expect(helpPopperHidden()).toBe(false)
+    const text = help?.textContent ?? ''
+    expect(text).toContain('[[标题]]')
+    expect(text).toContain('[[文件夹/标题]]')
+    expect(text).toContain('[[标题|显示文字]]')
+    expect(text).toContain('[[标题#章节]]')
+    expect(text).toContain('不参与匹配')
+    expect(text).toContain('不会阻止保存')
+    expect(text).toContain('代码块')
+  })
+
+  it('inserts the template at the caret and selects the placeholder', async () => {
+    const dispatch = vi.fn()
+    const focus = vi.fn()
+    mockEditorView = {
+      state: { selection: { main: { from: 2, to: 4 } } },
+      dispatch,
+      focus,
+    }
+    const wrapper = mountEditor()
+
+    await openWikiHelp(wrapper)
+    await clickHelpAction('插入')
+
+    expect(dispatch).toHaveBeenCalledWith({
+      changes: { from: 2, to: 4, insert: '[[标题]]' },
+      selection: { anchor: 4, head: 6 },
+    })
+    expect(focus).toHaveBeenCalled()
+    // The view owns the draft update, so the prop value is not duplicated here.
+    expect(wrapper.findComponent({ name: 'MdEditor' }).props('modelValue')).toBe('# 极限')
+    expect(helpPopperHidden()).toBe(true)
+  })
+
+  it('appends the template when the editor view is unavailable and marks the note dirty', async () => {
+    mockEditorView = undefined
+    const wrapper = mountEditor()
+
+    await openWikiHelp(wrapper)
+    await clickHelpAction('插入')
+
+    expect(wrapper.findComponent({ name: 'MdEditor' }).props('modelValue')).toBe('# 极限\n[[标题]]')
+    expect(lastDirtyChange(wrapper)).toEqual([true])
+    expect(helpPopperHidden()).toBe(true)
+  })
+
+  it('emits copy-link from the help popover and closes it', async () => {
+    const wrapper = mountEditor()
+
+    await openWikiHelp(wrapper)
+    await clickHelpAction('复制笔记链接')
+
+    expect(wrapper.emitted('copy-link')).toEqual([[]])
+    expect(helpPopperHidden()).toBe(true)
   })
 
   it('disables save when the title is blank', async () => {

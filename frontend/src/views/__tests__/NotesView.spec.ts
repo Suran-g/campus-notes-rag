@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { defineComponent, h, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -77,7 +77,7 @@ const NoteEditorStub = defineComponent({
     tags: { type: Array, default: () => [] },
     saving: { type: Boolean, default: false },
   },
-  emits: ['save', 'delete', 'open-wiki', 'dirty-change'],
+  emits: ['save', 'delete', 'open-wiki', 'dirty-change', 'copy-link'],
   render: () => h('div', { class: 'note-editor-stub' }),
 })
 
@@ -135,6 +135,10 @@ function emitDirty(wrapper: ReturnType<typeof mountView>, dirty: boolean) {
 
 function emitOpenWiki(wrapper: ReturnType<typeof mountView>, title: string) {
   wrapper.findComponent(NoteEditorStub).vm.$emit('open-wiki', title)
+}
+
+function emitCopyLink(wrapper: ReturnType<typeof mountView>) {
+  wrapper.findComponent(NoteEditorStub).vm.$emit('copy-link')
 }
 
 function emitSelectNote(wrapper: ReturnType<typeof mountView>, noteId: string) {
@@ -672,6 +676,116 @@ describe('NotesView side panel', () => {
     await flushPromises()
 
     expect(wrapper.find('.side-panel').text()).not.toContain('索引状态')
+  })
+
+  it('hints how to add wiki links and mentions the copy-link entry', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const wrapper = mountView()
+    await flushPromises()
+
+    const side = wrapper.find('.side-panel').text()
+    expect(side).toContain('[[标题]]')
+    expect(side).toContain('双链')
+    expect(side).toContain('复制链接')
+  })
+})
+
+describe('NotesView copy note link', () => {
+  let clipboardWrite: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '' } as never)
+    clipboardWrite = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: clipboardWrite },
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard')
+    Reflect.deleteProperty(document, 'execCommand')
+  })
+
+  it('copies the current note deep link and confirms success', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitCopyLink(wrapper)
+    await flushPromises()
+
+    expect(clipboardWrite).toHaveBeenCalledTimes(1)
+    expect(clipboardWrite).toHaveBeenCalledWith(expect.stringMatching(/\/\?note=n1$/))
+    expect(ElMessage.success).toHaveBeenCalledWith('笔记链接已复制')
+    expect(ElMessageBox.prompt).not.toHaveBeenCalled()
+  })
+
+  it('falls back to execCommand when the clipboard API is unavailable', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    const execCommand = vi.fn(() => true)
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true })
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitCopyLink(wrapper)
+    await flushPromises()
+
+    expect(execCommand).toHaveBeenCalledWith('copy')
+    expect(ElMessage.success).toHaveBeenCalledWith('笔记链接已复制')
+    expect(ElMessageBox.prompt).not.toHaveBeenCalled()
+  })
+
+  it('offers the link for manual copying when no clipboard path works', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    Object.defineProperty(document, 'execCommand', {
+      value: vi.fn(() => false),
+      configurable: true,
+    })
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitCopyLink(wrapper)
+    await flushPromises()
+
+    expect(ElMessageBox.prompt).toHaveBeenCalledWith(
+      '浏览器无法自动复制，请手动复制下面的链接：',
+      '复制笔记链接',
+      expect.objectContaining({
+        inputValue: expect.stringMatching(/\/\?note=n1$/),
+        confirmButtonText: '关闭',
+        showCancelButton: false,
+      }),
+    )
+    expect(ElMessage.success).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when no note is open', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitCopyLink(wrapper)
+    await flushPromises()
+
+    expect(clipboardWrite).not.toHaveBeenCalled()
+    expect(ElMessage.success).not.toHaveBeenCalled()
   })
 })
 
