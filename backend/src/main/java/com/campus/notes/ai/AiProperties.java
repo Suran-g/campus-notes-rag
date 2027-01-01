@@ -20,6 +20,10 @@ public class AiProperties {
     private String glmApiKey = "";
     private int timeoutSeconds = 120;
     private int maxTokens = 1024;
+    /** 单用户每日 AI 问答配额；0 = 不限制。 */
+    private int dailyUserLimit = 200;
+    /** 全站每日 AI 问答总配额；0 = 不限制。 */
+    private int dailyGlobalLimit = 2000;
     /** AES-GCM 加密在线保存的 AI Key；留空时回退 jwt.secret。 */
     private String settingsEncryptionKey = "";
 
@@ -116,6 +120,22 @@ public class AiProperties {
 
     public void setMaxTokens(int maxTokens) {
         this.maxTokens = maxTokens;
+    }
+
+    public int getDailyUserLimit() {
+        return dailyUserLimit;
+    }
+
+    public void setDailyUserLimit(int dailyUserLimit) {
+        this.dailyUserLimit = dailyUserLimit;
+    }
+
+    public int getDailyGlobalLimit() {
+        return dailyGlobalLimit;
+    }
+
+    public void setDailyGlobalLimit(int dailyGlobalLimit) {
+        this.dailyGlobalLimit = dailyGlobalLimit;
     }
 
     public String getSettingsEncryptionKey() {

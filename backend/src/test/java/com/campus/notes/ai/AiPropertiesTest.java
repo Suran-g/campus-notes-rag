@@ -66,4 +66,18 @@ class AiPropertiesTest {
         assertThat(properties.effectiveApiKey()).isEmpty();
         assertThat(properties.getMaxTokens()).isEqualTo(1024);
     }
+
+    @Test
+    void dailyQuotaDefaultsAreUser200Global2000() {
+        AiProperties properties = new AiProperties();
+
+        assertThat(properties.getDailyUserLimit()).isEqualTo(200);
+        assertThat(properties.getDailyGlobalLimit()).isEqualTo(2000);
+
+        // 0 = 不限制，仅验证 setter 通道正常工作
+        properties.setDailyUserLimit(0);
+        properties.setDailyGlobalLimit(0);
+        assertThat(properties.getDailyUserLimit()).isZero();
+        assertThat(properties.getDailyGlobalLimit()).isZero();
+    }
 }
