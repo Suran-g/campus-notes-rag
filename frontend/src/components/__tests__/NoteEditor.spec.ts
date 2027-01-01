@@ -1,4 +1,4 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import ElementPlus, { ElSelect } from 'element-plus'
@@ -169,6 +169,9 @@ describe('NoteEditor', () => {
     expect(folderSelect.props('modelValue')).toBe('f1')
     expect(tagSelect.props('modelValue')).toEqual(['t1'])
     expect(tagSelect.props('multiple')).toBe(true)
+    expect(tagSelect.props('collapseTags')).toBe(true)
+    expect(tagSelect.props('collapseTagsTooltip')).toBe(true)
+    expect(tagSelect.props('maxCollapseTags')).toBe(2)
     expect(folderSelect.props('clearable')).toBe(true)
   })
 
@@ -219,6 +222,70 @@ describe('NoteEditor', () => {
     expect(folderOptions.map((option) => option.props('label'))).toEqual(['高数', '英语'])
     expect(tagOptions.map((option) => option.props('value'))).toEqual(['t1', 't2'])
     expect(tagOptions.map((option) => option.props('label'))).toEqual(['Java', '算法'])
+  })
+
+  it('shows both selected tags instead of collapsing the second one', async () => {
+    const wrapper = mountEditor({
+      note: {
+        ...note,
+        tags: [
+          { tagId: 't1', name: 'Java' },
+          { tagId: 't2', name: '算法' },
+        ],
+      },
+    })
+    const { tagSelect } = findSelects(wrapper)
+    await flushPromises()
+    const text = tagSelect.text()
+
+    expect(text).toContain('Java')
+    expect(text).toContain('算法')
+    expect(text).not.toContain('+ 1')
+    expect(tagSelect.attributes('title')).toBe('Java、算法')
+  })
+
+  it('collapses only after two tags and keeps every selected name in the tooltip title', async () => {
+    const manyTags: Tag[] = [
+      { tagId: 't1', name: 'Java' },
+      { tagId: 't2', name: '算法' },
+      { tagId: 't3', name: '数据库' },
+      { tagId: 't4', name: '网络' },
+    ]
+    const wrapper = mountEditor({
+      tags: manyTags,
+      note: { ...note, tags: manyTags },
+    })
+    const { tagSelect } = findSelects(wrapper)
+    await flushPromises()
+    const text = tagSelect.text()
+
+    expect(text).toContain('Java')
+    expect(text).toContain('算法')
+    expect(text).toContain('+ 2')
+    expect(text).not.toContain('数据库')
+    expect(tagSelect.attributes('title')).toBe('Java、算法、数据库、网络')
+  })
+
+  it('keeps removing one of two selected tags working', async () => {
+    const wrapper = mountEditor({
+      note: {
+        ...note,
+        tags: [
+          { tagId: 't1', name: 'Java' },
+          { tagId: 't2', name: '算法' },
+        ],
+      },
+    })
+    const { tagSelect } = findSelects(wrapper)
+    await flushPromises()
+    const closes = tagSelect.findAll('.el-tag__close')
+
+    expect(closes).toHaveLength(2)
+    await closes[0]!.trigger('click')
+    await nextTick()
+
+    expect(tagSelect.props('modelValue')).toEqual(['t2'])
+    expect(lastDirtyChange(wrapper)).toEqual([true])
   })
 
   it('emits save with the edited form values and current version', async () => {

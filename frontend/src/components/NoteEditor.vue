@@ -62,6 +62,17 @@ const folderModel = computed({
 const canSave = computed(() => !!props.note && title.value.trim().length > 0 && !props.saving)
 const canDelete = computed(() => !!props.note && !props.saving)
 
+// Full list of the selected tag names for the select's native tooltip. The
+// collapsed `+N` tooltip only lists the tags that did not fit, so this keeps
+// every selected name reachable from the input itself.
+const selectedTagNames = computed(() => {
+  const selected = new Set(tagIds.value)
+  return props.tags
+    .filter((tag) => selected.has(tag.tagId))
+    .map((tag) => tag.name)
+    .join('、')
+})
+
 function sameTagIds(current: string[], original: string[]): boolean {
   if (current.length !== original.length) return false
   const sortedCurrent = [...current].sort()
@@ -259,6 +270,9 @@ onBeforeUnmount(() => {
             placeholder="选择标签"
             multiple
             collapse-tags
+            collapse-tags-tooltip
+            :max-collapse-tags="2"
+            :title="selectedTagNames || undefined"
             clearable
             :disabled="saving"
           >
@@ -416,9 +430,16 @@ onBeforeUnmount(() => {
   width: 150px;
 }
 
+/*
+ * 默认 180px 只放得下一个标签，第二个会立刻折叠成 `+1`，看不出选了什么。
+ * 这里适当加宽，并允许在窄屏换行；配合 `max-collapse-tags=2`，两个标签时全部
+ * 展示，更多标签才折叠成 `+N`（悬停 tooltip + 原生 title 给出完整名单）。
+ * 工具栏本身是 flex-wrap，标签换行只会让工具栏增高，不会横向裁切。
+ */
 .tag-select {
-  flex: 0 1 180px;
-  min-width: 140px;
+  flex: 1 1 220px;
+  min-width: 160px;
+  max-width: 360px;
 }
 
 .toolbar-spacer {
