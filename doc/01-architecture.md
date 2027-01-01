@@ -197,8 +197,8 @@ NoteIndexListener.onNoteIndex（无 @Async，事务提交后手动入队 indexEx
        2. MarkdownChunker 切块（按标题分组，单块 ≤900 字符，超长段落 800/80 重叠，最多 200 块）
        3. OllamaEmbeddingClient 批量向量化（每批 8 条，标题 + 正文一起编码）
        4. 校验条数、维度（2560）、数值有限，序列化成 JSON 字符串
-       5. 再确认版本未变，事务内“先删旧分块再插新分块”（NoteChunkStore.replace）
-       6. 成功置 INDEXED；任一步失败置 FAILED 并记 error 日志
+       5. 再确认版本未变后进入 NoteIndexTx.commit 短事务：按当前版本给 note 行加 FOR UPDATE 锁，锁到才“先删旧分块再插新分块”并置 INDEXED
+       6. 版本过期（新版本已保存/笔记已删除）时锁不到行，直接放弃且不触碰分块与状态；任一步失败按版本条件置 FAILED 并记 error 日志
   └─ 队列满被拒绝（非停机）→ markIndexFailed 按版本号置 FAILED；停机中保持 PENDING 留给下次启动
 ```
 
@@ -206,7 +206,7 @@ NoteIndexListener.onNoteIndex（无 @Async，事务提交后手动入队 indexEx
 - 启动补扫：`NoteIndexRecovery` 监听 `ApplicationReadyEvent`，把未删除且状态为 `PENDING` / `PROCESSING` 的笔记重新入队；遇到队列饱和即停止，剩余保持原状态等待下次启动。
 - 状态机：`PENDING → PROCESSING → INDEXED`，失败进入 `FAILED`；重建索引会把该用户所有未删除笔记重置为 `PENDING`。
 - 全量重建走单独的 `reindexExecutor`（单线程），避免多个用户同时重建打爆 Ollama。
-- 索引任务里所有状态更新都带 `content_version` 条件，避免旧版本任务覆盖新版本结果。
+- 索引任务里所有状态更新都带 `content_version` 条件，避免旧版本任务覆盖新版本结果；最终的分块替换与 INDEXED 状态在同一个短事务里完成，事务先按 `content_version` 锁住当前 note 行，锁不到就什么都不写（旧任务晚到也不会覆盖新版本分块或把状态改回 INDEXED/FAILED）。
 
 ### 6.7 语义检索
 
@@ -250,9 +250,9 @@ NoteIndexListener.onNoteIndex（无 @Async，事务提交后手动入队 indexEx
 
 | 机制 | 用在哪 | 说明 |
 |---|---|---|
-| `@Transactional` | 笔记增删改、分块替换/清理、重建索引的状态重置 | 写操作要么全部成功，要么回滚；读接口不加事务 |
+| `@Transactional` | 笔记增删改、分块替换/清理、索引提交（锁行 + 替换分块 + INDEXED）、重建索引的状态重置 | 写操作要么全部成功，要么回滚；读接口不加事务 |
 | 乐观锁 | 笔记更新、删除、索引状态更新 | `content_version` 作为版本号，条件更新，影响行数为 0 视为冲突 |
-| 索引版本校验 | `NoteIndexService` | 处理前、落库前各查一次版本，防止旧任务覆盖新内容 |
+| 索引版本校验 | `NoteIndexService` / `NoteIndexTx` | 处理前、落库前先查版本；最终提交在事务内对当前版本 note 行加 `FOR UPDATE`，锁内完成分块替换与 INDEXED，旧任务无法覆盖新分块 |
 | 事务事件 | `NoteIndexEvent` / `NoteReindexAllEvent` | `@TransactionalEventListener(AFTER_COMMIT)`，避免索引任务读到未提交数据；无事务时 fallback 执行 |
 | 线程池 | `indexExecutor`（2–4 线程，队列 1000）、`reindexExecutor`（单线程，队列 1000） | 索引与重建都异步，不阻塞保存请求；`indexExecutor` 队列满时当篇标记 `FAILED`（版本保护），启动补扫 `PENDING`/`PROCESSING` 笔记 |
 | 内存限流 | 创建笔记 60 次/分、AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败（IP + 归一化用户名快桶 10 次/分 + 归一化用户名慢桶 50 次/小时，慢桶跨 IP 共享）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口：按 Action 分区，每个分区最多 10000 个 key（总上限为 Action 种类数 × 10000）；LOGIN / LOGIN_NAME / REGISTER 分区满表时 fail-closed，新 key 不淘汰已有窗口而直接拒绝，其余 Action 超限淘汰最久未访问条目；每 60 秒惰性清理过期窗口；单实例有效 |
@@ -331,7 +331,7 @@ NoteIndexListener.onNoteIndex（无 @Async，事务提交后手动入队 indexEx
 - **为什么用本地文件 + 数据库存向量，而不是引入向量库**：课程项目规模小，用户笔记量有限；少一个中间件就少一套部署和运维成本。代价是检索随数据量线性变慢。
 - **为什么分块用 `LONGTEXT` 存 JSON 向量**：避免额外依赖，导出/备份简单；维度固定 2560，单块向量是 30–50KB 文本，可接受。
 - **为什么把索引做成事件 + 异步状态机**：保存笔记不能被 Ollama 的慢请求拖住；状态字段让前端能看到“索引中/失败”，失败后可以重建。
-- **为什么索引任务带版本号**：连续保存同一篇笔记会产生多个任务，版本条件保证只有最新内容的结果能落库。
+- **为什么索引任务带版本号**：连续保存同一篇笔记会产生多个任务，版本条件保证只有最新内容的结果能落库；最终落库再用 `FOR UPDATE` 行锁把版本校验、分块替换与 `INDEXED` 状态收进同一事务，消除“检查版本→替换分块→写状态”之间的覆盖窗口。
 - **为什么限流是内存实现**：项目单实例部署，不需要引入 Redis；代价是多实例不共享，见第 10 节。
 - **为什么手动软删除而不是 `@TableLogic`**：删除时要同时清理标签关联和向量分块，并返回版本冲突语义，用显式条件更新更可控；代价是所有查询要手动过滤。
 - **为什么所有 `Long` ID 转字符串**：MySQL 自增 ID 超过 2^53 后 JS 会丢精度；从一开始统一成字符串，避免以后改接口。

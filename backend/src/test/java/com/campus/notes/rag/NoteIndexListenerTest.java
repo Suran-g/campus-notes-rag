@@ -52,6 +52,9 @@ class NoteIndexListenerTest {
     NoteChunkStore noteChunkStore;
 
     @Mock
+    NoteIndexTx noteIndexTx;
+
+    @Mock
     EmbeddingClient embeddingClient;
 
     private ThreadPoolTaskExecutor executor;
@@ -108,7 +111,7 @@ class NoteIndexListenerTest {
 
         // 版本已变更时 update 影响 0 行，不抛异常，也不再去触达分块与 embedding
         verify(noteMapper).update(any(Note.class), any());
-        verifyNoInteractions(embeddingClient, noteChunkStore);
+        verifyNoInteractions(embeddingClient, noteChunkStore, noteIndexTx);
     }
 
     @Test
@@ -128,7 +131,7 @@ class NoteIndexListenerTest {
         EmbeddingProperties properties = new EmbeddingProperties();
         properties.setModel("test-model");
         properties.setDimension(3);
-        return new NoteIndexService(noteMapper, noteChunkStore, new MarkdownChunker(),
+        return new NoteIndexService(noteMapper, noteChunkStore, noteIndexTx, new MarkdownChunker(),
                 embeddingClient, properties, new ObjectMapper());
     }
 
