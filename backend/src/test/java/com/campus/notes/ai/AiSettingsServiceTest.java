@@ -277,6 +277,8 @@ class AiSettingsServiceTest {
         verify(chatClient).chat(captor.capture(), anyString(), anyString(), eq(8), eq(15));
         assertThat(captor.getValue().baseUrl()).isEqualTo("https://draft.example.com/v1");
         assertThat(captor.getValue().apiKey()).isEqualTo("sk-draft-key");
+        // 已通过公网 HTTPS 策略校验的草稿地址需要启用连接阶段公网 IP 固定（#165）
+        assertThat(captor.getValue().runtimeOverride()).isTrue();
         verifyNoInteractions(settingMapper);
     }
 
@@ -309,6 +311,8 @@ class AiSettingsServiceTest {
         verify(chatClient).chat(captor.capture(), anyString(), anyString(), eq(8), eq(15));
         assertThat(captor.getValue().baseUrl()).isEqualTo("http://127.0.0.1:11434");
         assertThat(captor.getValue().apiKey()).isEqualTo("saved-secret");
+        // 环境变量配置允许本机 HTTP 服务，不做公网地址固定
+        assertThat(captor.getValue().runtimeOverride()).isFalse();
     }
 
     @Test

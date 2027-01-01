@@ -127,6 +127,7 @@ public class AiSettingsService {
         String currentBaseUrl = stripTrailingSlashes(current.baseUrl());
         String baseUrl;
         String apiKey;
+        boolean validatedDraftBaseUrl = false;
         if (requestedBaseUrl == null || requestedBaseUrl.equals(currentBaseUrl)) {
             // 测试当前生效配置（环境变量配置允许是本机 HTTP 地址）；不把 Key 发往其它地址。
             baseUrl = currentBaseUrl;
@@ -138,13 +139,16 @@ public class AiSettingsService {
             }
             baseUrl = baseUrlPolicy.validateHttpsPublicUrl(requestedBaseUrl);
             apiKey = explicitKey;
+            validatedDraftBaseUrl = true;
         }
         if (apiKey == null || apiKey.isBlank()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "请先填写 API Key");
         }
 
         AiRuntimeConfig candidate = new AiRuntimeConfig(
-                provider, baseUrl, model, apiKey, ApiKeySource.RUNTIME, current.runtimeOverride(),
+                provider, baseUrl, model, apiKey, ApiKeySource.RUNTIME,
+                // 在线覆盖或本次已通过公网 HTTPS 校验的草稿地址，都需要客户端在连接阶段固定校验后的 IP（#165）
+                current.runtimeOverride() || validatedDraftBaseUrl,
                 current.updatedAt());
         try {
             chatClient.chat(candidate, "You are a connection check. Reply with OK.", "ping",

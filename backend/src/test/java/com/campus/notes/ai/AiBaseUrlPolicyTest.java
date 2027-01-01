@@ -132,6 +132,50 @@ class AiBaseUrlPolicyTest {
     }
 
     @Test
+    void resolvePublicAddressesReturnsAllInjectedPublicAddresses() throws Exception {
+        InetAddress second = address("93.184.216.35");
+        AiBaseUrlPolicy policy = new AiBaseUrlPolicy(
+                host -> new InetAddress[] {PUBLIC_ADDRESS, second});
+
+        assertThat(policy.resolvePublicAddresses(" API.Example.com "))
+                .containsExactly(PUBLIC_ADDRESS, second);
+    }
+
+    @Test
+    void resolvePublicAddressesRejectsBlockedHostnamesWithoutDnsLookup() {
+        AiBaseUrlPolicy policy = new AiBaseUrlPolicy(host -> {
+            throw new AssertionError("blocked hostnames must be rejected before DNS");
+        });
+
+        for (String host : new String[] {"localhost", "foo.localhost", "printer.local",
+                "metadata.google.internal", "x.home.arpa", "", "   "}) {
+            assertThatThrownBy(() -> policy.resolvePublicAddresses(host))
+                    .as(host)
+                    .isInstanceOf(UnknownHostException.class);
+        }
+    }
+
+    @Test
+    void resolvePublicAddressesRejectsPrivateMixedEmptyAndUnresolvableResults() {
+        AiBaseUrlPolicy privatePolicy =
+                new AiBaseUrlPolicy(host -> new InetAddress[] {address("10.0.0.5")});
+        AiBaseUrlPolicy mixedPolicy = new AiBaseUrlPolicy(
+                host -> new InetAddress[] {PUBLIC_ADDRESS, address("192.168.1.20")});
+        AiBaseUrlPolicy metadataPolicy =
+                new AiBaseUrlPolicy(host -> new InetAddress[] {address("169.254.169.254")});
+        AiBaseUrlPolicy emptyPolicy = new AiBaseUrlPolicy(host -> new InetAddress[0]);
+        AiBaseUrlPolicy unknownPolicy = new AiBaseUrlPolicy(host -> {
+            throw new UnknownHostException(host);
+        });
+
+        for (AiBaseUrlPolicy policy : new AiBaseUrlPolicy[] {
+                privatePolicy, mixedPolicy, metadataPolicy, emptyPolicy, unknownPolicy}) {
+            assertThatThrownBy(() -> policy.resolvePublicAddresses("api.example.com"))
+                    .isInstanceOf(UnknownHostException.class);
+        }
+    }
+
+    @Test
     void sameOriginComparesSchemeHostAndEffectivePortOnly() {
         assertThat(AiBaseUrlPolicy.sameOrigin("https://API.Example.com:443/v1", "https://api.example.com/v2"))
                 .isTrue();

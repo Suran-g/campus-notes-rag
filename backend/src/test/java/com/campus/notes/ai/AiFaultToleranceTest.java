@@ -96,7 +96,7 @@ class AiFaultToleranceTest {
                 false,
                 null);
         OpenAiCompatibleChatClient client = new OpenAiCompatibleChatClient(
-                () -> config, properties);
+                () -> config, properties, new AiBaseUrlPolicy());
         return new AiChatService(ragSearchService, client);
     }
 

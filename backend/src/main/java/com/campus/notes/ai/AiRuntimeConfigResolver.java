@@ -5,6 +5,8 @@
  * 1. 无在线覆盖行时直接使用 AiProperties 的 provider/baseUrl/model 与 effectiveApiKey()。
  * 2. 有覆盖行时 provider/baseUrl/model 取覆盖值；Key 优先解密数据库密文，没有密文或解密失败则回退环境变量 Key；
  *    覆盖行的 baseUrl 在使用时再过一次 AiBaseUrlPolicy 校验（防止保存后被改库绕过保存时校验），失败则整体回退环境变量配置。
+ *    校验通过的在线配置返回 runtimeOverride=true，OpenAiCompatibleChatClient 会在建立连接时再次解析并校验公网地址、
+ *    把连接固定到校验后的 IP（#165）；环境变量配置返回 runtimeOverride=false，不走公网地址固定，仍可指向本机服务。
  * 3. 每次 current() 都重新读取数据库，保存设置后下一次请求立即生效，无需重启。
  * 4. 解密失败只记录不含密文的告警日志并回退环境变量，不让接口 500。
  */

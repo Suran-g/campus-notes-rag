@@ -6,8 +6,10 @@
  * 2. 拒绝 localhost/*.localhost/*.local/*.internal/*.home.arpa 等主机名。
  * 3. 通过可注入的 HostResolver 解析主机，任一解析结果落在回环、私网、链路本地、CGNAT、组播、保留或 IPv6 ULA 等非公网地址就拒绝；
  *    内嵌 IPv4 的 IPv6 过渡前缀（NAT64 64:ff9b::/96、64:ff9b:1::/48、6to4 2002::/16、Teredo 2001::/32）同样拒绝。
- * 4. sameOrigin() 以 scheme + host + 生效端口比较来源，用于判断修改 baseUrl 时是否必须重新提供 API Key。
- * 5. 解析主机名的 DNS 查询可能带来失败（不可解析时直接拒绝）；环境变量配置不走此策略，仍可指向本机服务。
+ * 4. resolvePublicAddresses() 供 HTTP 客户端在建立连接时再次调用：使用同一 Resolver 重新解析并校验，只有全部为公网地址才返回，
+ *    客户端用返回的地址建连（SNI/Host 仍为原域名），消除“校验时解析公网、连接时 DNS 变成内网”的重绑定窗口（#165）。
+ * 5. sameOrigin() 以 scheme + host + 生效端口比较来源，用于判断修改 baseUrl 时是否必须重新提供 API Key。
+ * 6. 解析主机名的 DNS 查询可能带来失败（不可解析时直接拒绝）；环境变量配置不走此策略，仍可指向本机服务。
  */
 package com.campus.notes.ai;
 
@@ -70,11 +72,7 @@ public class AiBaseUrlPolicy {
         }
 
         String host = stripBrackets(uri.getHost()).toLowerCase(Locale.ROOT);
-        if (host.equals("localhost")
-                || host.endsWith(".localhost")
-                || host.endsWith(".local")
-                || host.endsWith(".internal")
-                || host.endsWith(".home.arpa")) {
+        if (isBlockedHostname(host)) {
             throw invalid("AI 服务地址不允许指向本机或内网");
         }
 
@@ -93,6 +91,32 @@ public class AiBaseUrlPolicy {
             }
         }
         return normalized;
+    }
+
+    /**
+     * 连接阶段复核并解析主机：仅返回全部为公网地址的解析结果，任何本机/内网/保留地址、被禁止的主机名或解析失败
+     * 都抛 UnknownHostException，不返回任何可用地址，供 HTTP 客户端在真正建连前拒绝并固定 IP（#165）。
+     */
+    public InetAddress[] resolvePublicAddresses(String rawHost) throws UnknownHostException {
+        String host = stripBrackets(rawHost == null ? "" : rawHost.trim()).toLowerCase(Locale.ROOT);
+        if (host.isEmpty() || isBlockedHostname(host)) {
+            throw new UnknownHostException("Host is not allowed");
+        }
+        InetAddress[] addresses;
+        try {
+            addresses = resolver.resolve(host);
+        } catch (UnknownHostException | SecurityException ex) {
+            throw new UnknownHostException("Host cannot be resolved");
+        }
+        if (addresses == null || addresses.length == 0) {
+            throw new UnknownHostException("Host cannot be resolved");
+        }
+        for (InetAddress address : addresses) {
+            if (!isPublicAddress(address)) {
+                throw new UnknownHostException("Host resolves to a non-public address");
+            }
+        }
+        return addresses;
     }
 
     /** 比较两个 baseUrl 的 scheme、host 与生效端口是否一致；任一方无法解析时返回 false。 */
@@ -226,6 +250,14 @@ public class AiBaseUrlPolicy {
             normalized = normalized.substring(0, normalized.length() - 1);
         }
         return normalized;
+    }
+
+    private static boolean isBlockedHostname(String host) {
+        return host.equals("localhost")
+                || host.endsWith(".localhost")
+                || host.endsWith(".local")
+                || host.endsWith(".internal")
+                || host.endsWith(".home.arpa");
     }
 
     private static URI parse(String value) {
