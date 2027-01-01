@@ -19,6 +19,7 @@ import { useNotesStore } from '@/stores/notes'
 import { workspace } from '@/state/workspace'
 import { isDark, toggleTheme } from '@/state/theme'
 import CommandPalette from '@/components/CommandPalette.vue'
+import { confirmDiscardUnsaved } from '@/utils/unsavedChanges'
 
 defineProps<{ fluid?: boolean }>()
 
@@ -89,6 +90,10 @@ function isActive(name: string): boolean {
 }
 
 async function handleLogout() {
+  if (!(await confirmDiscardUnsaved('退出登录'))) return
+  // The user explicitly discarded the edits; avoid a second prompt from the
+  // route guard before the notes workspace unmounts.
+  workspace.dirty = false
   auth.logout()
   drawerOpen.value = false
   await router.push({ name: 'login' })
@@ -110,14 +115,22 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   }
 }
 
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (!workspace.dirty) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
 onMounted(async () => {
   await auth.initialize()
   initialized.value = true
   window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('beforeunload', handleBeforeUnload)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 </script>
 

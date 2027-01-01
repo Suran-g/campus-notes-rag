@@ -5,6 +5,8 @@ import CommandPalette from '@/components/CommandPalette.vue'
 import { createNote as createNoteApi, getNote, listNotes } from '@/api/notes'
 import { useNotesStore } from '@/stores/notes'
 import { THEME_STORAGE_KEY, initTheme } from '@/state/theme'
+import { workspace } from '@/state/workspace'
+import { ElMessageBox } from 'element-plus'
 import type { NoteDetail, NoteSummary } from '@/api/notes'
 
 const push = vi.hoisted(() => vi.fn())
@@ -130,6 +132,7 @@ describe('CommandPalette', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     useNotesStore(pinia).notes = [limitNote, integralNote]
+    workspace.dirty = false
     // 主题是模块级状态：每个用例从「未持久化 + 浅色」开始。
     localStorage.removeItem(THEME_STORAGE_KEY)
     initTheme()
@@ -264,6 +267,60 @@ describe('CommandPalette', () => {
     expect(push).toHaveBeenCalledWith({ name: 'home' })
     expect(createNoteApi).toHaveBeenCalledTimes(1)
     expect(lastCloseEvent(wrapper)).toEqual([false])
+  })
+
+  it('asks before creating a note while the current note has unsaved edits', async () => {
+    const confirm = vi
+      .spyOn(ElMessageBox, 'confirm')
+      .mockResolvedValue('confirm' as never)
+    workspace.dirty = true
+    await openPalette(pinia)
+
+    press('Enter')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledWith(
+      '当前笔记有未保存修改，确定新建？',
+      '未保存的修改',
+      expect.objectContaining({ type: 'warning' }),
+    )
+    expect(createNoteApi).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
+  })
+
+  it('keeps the current note when the new-note confirmation is cancelled', async () => {
+    const confirm = vi
+      .spyOn(ElMessageBox, 'confirm')
+      .mockRejectedValue(new Error('cancel'))
+    workspace.dirty = true
+    await openPalette(pinia)
+
+    press('Enter')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(createNoteApi).not.toHaveBeenCalled()
+    expect(workspace.dirty).toBe(true)
+    confirm.mockRestore()
+  })
+
+  it('asks before switching notes while the current note has unsaved edits', async () => {
+    const confirm = vi
+      .spyOn(ElMessageBox, 'confirm')
+      .mockResolvedValue('confirm' as never)
+    workspace.dirty = true
+    await openPalette(pinia)
+
+    clickItem('极限与连续')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledWith(
+      '当前笔记有未保存修改，确定切换？',
+      '未保存的修改',
+      expect.objectContaining({ type: 'warning' }),
+    )
+    expect(push).toHaveBeenCalledWith({ name: 'home', query: { note: 'n1' } })
+    confirm.mockRestore()
   })
 
   it('closes on Escape and on a click outside the panel', async () => {

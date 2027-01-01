@@ -1,6 +1,20 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalized, RouteLocationRaw, RouterHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { workspace } from '@/state/workspace'
+import { confirmDiscardUnsaved } from '@/utils/unsavedChanges'
+
+/**
+ * Asks before leaving the note workspace with unsaved edits. Same-route
+ * navigations (e.g. a query change) are handled by the calling component.
+ */
+export async function unsavedGuard(
+  to: RouteLocationNormalized,
+  from: RouteLocationNormalized,
+): Promise<true | false> {
+  if (from.name !== 'home' || to.name === 'home' || !workspace.dirty) return true
+  return confirmDiscardUnsaved('离开')
+}
 
 export async function authGuard(to: RouteLocationNormalized): Promise<true | RouteLocationRaw> {
   const auth = useAuthStore()
@@ -75,6 +89,7 @@ export function createAppRouter(
     ],
   })
 
+  router.beforeEach(unsavedGuard)
   router.beforeEach(authGuard)
   return router
 }

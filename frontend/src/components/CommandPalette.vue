@@ -16,6 +16,7 @@ import {
 } from '@element-plus/icons-vue'
 import { useNotesStore } from '@/stores/notes'
 import { isDark, toggleTheme } from '@/state/theme'
+import { confirmDiscardUnsaved } from '@/utils/unsavedChanges'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
@@ -27,7 +28,7 @@ interface PaletteItem {
   sub?: string
   kbd?: string
   icon?: Component
-  run: () => void
+  run: () => void | Promise<void>
 }
 
 const router = useRouter()
@@ -59,8 +60,14 @@ const commands = computed<PaletteItem[]>(() => [
 ])
 
 async function createNote() {
+  if (!(await confirmDiscardUnsaved('新建'))) return
   await router.push({ name: 'home' })
   await notes.createNote()
+}
+
+async function openNote(noteId: string) {
+  if (!(await confirmDiscardUnsaved('切换'))) return
+  await router.push({ name: 'home', query: { note: noteId } })
 }
 
 const noteItems = computed<PaletteItem[]>(() => {
@@ -74,7 +81,7 @@ const noteItems = computed<PaletteItem[]>(() => {
       label: note.title,
       sub: '笔记',
       icon: Document,
-      run: () => router.push({ name: 'home', query: { note: note.noteId } }),
+      run: () => openNote(note.noteId),
     }))
 })
 
@@ -101,7 +108,7 @@ function close() {
 function run(item: PaletteItem | undefined) {
   if (!item) return
   close()
-  item.run()
+  void item.run()
 }
 
 function handleKeydown(event: KeyboardEvent) {

@@ -1,7 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import AppLayout from '@/components/AppLayout.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -142,6 +142,66 @@ describe('AppLayout', () => {
 
     expect(auth.user).toBeNull()
     expect(push).toHaveBeenCalledWith({ name: 'login' })
+  })
+
+  it('asks before logging out while the note has unsaved changes', async () => {
+    const auth = useAuthStore(pinia)
+    auth.user = { userId: '2', username: 'alice', role: 'STUDENT' }
+    workspace.dirty = true
+    const confirm = vi
+      .spyOn(ElMessageBox, 'confirm')
+      .mockResolvedValue('confirm' as never)
+    const wrapper = mountLayout(pinia)
+    await flushPromises()
+
+    const logout = wrapper.find('header').findAll('button').find((button) => button.text() === '退出')
+    await logout!.trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledWith(
+      '当前笔记有未保存修改，确定退出登录？',
+      '未保存的修改',
+      expect.objectContaining({ type: 'warning' }),
+    )
+    expect(auth.user).toBeNull()
+    expect(workspace.dirty).toBe(false)
+    expect(push).toHaveBeenCalledWith({ name: 'login' })
+    confirm.mockRestore()
+  })
+
+  it('stays signed in when the logout confirmation is cancelled', async () => {
+    const auth = useAuthStore(pinia)
+    auth.user = { userId: '2', username: 'alice', role: 'STUDENT' }
+    workspace.dirty = true
+    const confirm = vi
+      .spyOn(ElMessageBox, 'confirm')
+      .mockRejectedValue(new Error('cancel'))
+    const wrapper = mountLayout(pinia)
+    await flushPromises()
+
+    const logout = wrapper.find('header').findAll('button').find((button) => button.text() === '退出')
+    await logout!.trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(auth.user).not.toBeNull()
+    expect(workspace.dirty).toBe(true)
+    expect(push).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('guards the page against leaving with unsaved changes', async () => {
+    const auth = useAuthStore(pinia)
+    auth.user = { userId: '2', username: 'alice', role: 'STUDENT' }
+    const wrapper = mountLayout(pinia)
+    await flushPromises()
+    workspace.dirty = true
+
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+    wrapper.unmount()
   })
 
   it('shows a login entry for anonymous visitors', async () => {
