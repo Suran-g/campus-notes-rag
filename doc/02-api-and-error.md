@@ -47,6 +47,7 @@
 - 登录响应里的 `expiresIn` 是有效期的秒数。
 - 没有 refresh token，也没有服务端登出接口；退出登录只是前端删掉本地 token。
 - 修改 `JWT_SECRET` 会让所有已签发 token 立刻失效。
+- token 只用于证明身份（userId）；每次请求都会按 userId 回查数据库当前用户与角色，payload 里的 `username`/`role` 不作为授权依据。用户被删除后旧 token 返回 401；被降权后旧 token 只拥有数据库当前角色的权限（管理员端点返回 403）；角色提升即时生效，无需重新登录。
 
 ### 数据约定
 
@@ -702,7 +703,7 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 - 请求未传 `apiKey` 时，只能测试当前生效的同一个 `baseUrl`（可用已保存/环境变量 Key），请求里指定其他 `baseUrl` 会返回 400，避免把旧 Key 发往新地址。
 - 请求传入 `apiKey` 时，可用它测试草稿 `baseUrl`；草稿 `baseUrl` 同样必须满足公网 HTTPS 策略（拒绝私网/回环/元数据地址及 NAT64/6to4/Teredo 等 IPv6 过渡前缀）。
 
-**管理员初始化**：项目没有用户管理界面，`ADMIN` 需直接改库并让该用户重新登录（JWT 中的 role 才会更新）：
+**管理员初始化**：项目没有用户管理界面，`ADMIN` 需直接改库；角色变更在下一次请求即生效、无需重新登录（旧令牌按数据库当前角色授权：降权后管理员端点返回 403，删除用户后旧令牌返回 401）：
 
 ```sql
 UPDATE `user` SET `role` = 'ADMIN' WHERE `username` = '你的管理员用户名';
@@ -800,8 +801,8 @@ curl -s -X POST http://localhost:8080/api/files \
 | `PARAM_INVALID` | 400 | 参数不合法 | 字段校验失败、JSON 格式错误、缺参数、`page/pageSize` 越界、文件类型/大小/配额不合法、媒体类型不支持 | 看 `message` 里的字段名；检查 Content-Type 和 JSON 结构 |
 | `AUTH_FAILED` | 401 | 账号或密码错误 | 登录时用户不存在或密码错 | 确认账号密码；不区分“用户不存在”是故意的 |
 | `CAPTCHA_INVALID` | 400 | 验证码错误或已过期 | 登录/注册的验证码不对、过期或已被使用（一次性） | 重新获取验证码再提交；失败后旧 `captchaId` 必然作废 |
-| `UNAUTHORIZED` | 401 | 未登录或登录已过期 | 没带 token、token 过期/签名不对、JWT_SECRET 改过 | 重新登录；检查 `Authorization` 头格式 `Bearer <token>` |
-| `FORBIDDEN` | 403 | 没有权限 | 已认证但访问被拒绝的路径 | 检查路径和方法；普通用户没有管理员接口 |
+| `UNAUTHORIZED` | 401 | 未登录或登录已过期 | 没带 token、token 过期/签名不对、JWT_SECRET 改过、用户已被删除 | 重新登录；检查 `Authorization` 头格式 `Bearer <token>` |
+| `FORBIDDEN` | 403 | 没有权限 | 已认证但访问被拒绝的路径，或管理员已被降权后仍用旧 token 访问管理员接口 | 检查路径和方法；普通用户没有管理员接口 |
 | `RESOURCE_NOT_FOUND` | 404 | 资源不存在 | ID 不存在、资源不属于当前用户、笔记已删除、磁盘文件缺失 | 不要用别的账号的 ID 测试；确认资源没被删 |
 | `METHOD_NOT_ALLOWED` | 405 | 请求方法不支持 | 用错 GET/POST/PUT/DELETE | 对照第 3 节接口总览 |
 | `USERNAME_EXISTS` | 409 | 用户名已存在 | 注册重名（含并发注册撞唯一索引） | 换用户名 |

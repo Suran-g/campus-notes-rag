@@ -142,10 +142,10 @@ JWT 密钥在 `JwtService` 构造时校验：非空、不是示例占位值、UT
 ### 6.2 鉴权与用户隔离
 
 - 除注册、登录、`/error` 外，所有 `/api/**` 都要求 Bearer token。
-- `JwtAuthenticationFilter` 解析失败不抛异常，只清空 `SecurityContext`，最终由入口点返回 401。
+- `JwtAuthenticationFilter` 解析失败不抛异常，只清空 `SecurityContext`，最终由入口点返回 401。解析成功后还会按 token 的 userId 回查数据库：用户已被删除则清空上下文（401）；仍存在则用数据库当前的 `username`/`role` 重建 `AuthUser` 与 `ROLE_*` 权限，令牌里的 `role` 声明不作为授权依据。
 - Controller 通过 `@AuthenticationPrincipal AuthUser` 取当前用户，取不到时抛 `BusinessException(UNAUTHORIZED)` 兜底。
 - 用户隔离靠 SQL 条件而不是框架拦截：每个查询/更新都显式带 `user_id`；涉及文件夹、标签、笔记归属时先查归属再操作，越权一律按 `RESOURCE_NOT_FOUND` 处理，不区分“不存在”和“不属于你”。
-- 目前没有管理员后台；角色 `ADMIN` 仅用于 `/api/ai/settings` 的写入、清除与连接测试（`PATCH`/`DELETE`/`POST /settings/test`）。提升管理员需直接改数据库 `user.role`，该用户重新登录后 JWT claim 才会更新。
+- 目前没有管理员后台；角色 `ADMIN` 仅用于 `/api/ai/settings` 的写入、清除与连接测试（`PATCH`/`DELETE`/`POST /settings/test`）。提升/降权管理员或删除用户需直接改数据库，角色变更在下一次请求即生效、无需重新登录：降权后旧令牌访问管理员端点返回 403，被删除用户的旧令牌返回 401；`AuthUser.role` 与 `/api/auth/me` 返回的数据库角色始终一致。
 
 ### 6.3 笔记保存、更新与删除
 

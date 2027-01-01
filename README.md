@@ -128,7 +128,7 @@ ollama pull qwen3-embedding:4b
 | `CORS_ALLOWED_ORIGINS` | 否 | 默认 `http://localhost:5173` |
 | `TRUSTED_PROXIES` | 否 | 受信反向代理的 IP / CIDR；留空表示直连，限流按 TCP 对端地址计数 |
 
-AI 配置也可以由管理员在设置页在线修改，立即生效并优先于环境变量；在线地址只接受公网 HTTPS。项目没有用户管理界面，管理员需要直接改库把 `user.role` 设为 `ADMIN` 后重新登录。全部配置项见 [doc/04-middleware-config.md](doc/04-middleware-config.md)。
+AI 配置也可以由管理员在设置页在线修改，立即生效并优先于环境变量；在线地址只接受公网 HTTPS。项目没有用户管理界面，管理员需要直接改库把 `user.role` 设为 `ADMIN`（角色变更在下一次请求即生效，无需重新登录）。全部配置项见 [doc/04-middleware-config.md](doc/04-middleware-config.md)。
 
 ## 部署
 
