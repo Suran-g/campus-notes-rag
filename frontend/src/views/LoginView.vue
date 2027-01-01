@@ -118,8 +118,8 @@ async function handleSubmit() {
           v-model="form.captchaCode"
           v-model:captcha-id="form.captchaId"
         />
-        <!-- 刷新能力来自 CaptchaField：验证码图片绑定了 click → refresh() -->
-        <p class="auth-hint">点击图片可刷新</p>
+        <!-- 刷新能力来自 CaptchaField：图片包在原生按钮里，鼠标点击或键盘 Enter/Space 都可刷新 -->
+        <p class="auth-hint">点击图片或按回车可刷新</p>
       </el-form-item>
       <el-form-item class="auth-submit-item">
         <el-button

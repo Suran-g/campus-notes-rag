@@ -73,4 +73,26 @@ describe('LoginView', () => {
     // 挂载时获取一次 + 登录失败后刷新一次
     expect(getCaptcha).toHaveBeenCalledTimes(2)
   })
+
+  it('exposes a keyboard-operable captcha refresh button with an accessible name', async () => {
+    getCaptcha
+      .mockResolvedValueOnce({ captchaId: 'captcha-1', image: 'data:image/png;base64,QUJD' })
+      .mockResolvedValueOnce({ captchaId: 'captcha-2', image: 'data:image/png;base64,REVG' })
+    const wrapper = mount(LoginView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: true } },
+    })
+    await flushPromises()
+
+    const button = wrapper.find('button.captcha-refresh')
+    expect(button.exists()).toBe(true)
+    expect(button.attributes('type')).toBe('button')
+    expect(button.attributes('aria-label')).toBe('刷新验证码')
+    expect(button.find('img.captcha-image').attributes('alt')).toContain('刷新')
+
+    await button.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+
+    expect(getCaptcha).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="status"]').text()).toBe('验证码已刷新')
+  })
 })
