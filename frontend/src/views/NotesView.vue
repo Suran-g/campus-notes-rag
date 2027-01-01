@@ -12,6 +12,11 @@ import { getRagSettings, type RagSettings } from '@/api/rag'
 import { workspace } from '@/state/workspace'
 import { toErrorMessage } from '@/utils/errors'
 import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
+import {
+  buildFolderOptions,
+  MAX_FOLDER_DEPTH,
+  resolveFolderParent,
+} from '@/utils/folderOptions'
 
 interface NoteSavePayload {
   title: string
@@ -32,6 +37,28 @@ const saving = ref(false)
 const editorDirty = ref(false)
 const explorerOpen = ref(false)
 const rag = ref<RagSettings | null>(null)
+
+/* ── 新建文件夹：名称 + 父文件夹 ── */
+
+const folderDialogOpen = ref(false)
+const folderName = ref('')
+const folderParentId = ref<string | null>(null)
+const folderFormError = ref('')
+const creatingFolder = ref(false)
+
+const folderOptions = computed(() => buildFolderOptions(notes.folders))
+
+const folderParentModel = computed({
+  get: () => folderParentId.value,
+  set: (value: string | null | undefined) => {
+    folderParentId.value = value ? value : null
+  },
+})
+
+const folderParentLabel = computed(() => {
+  const parent = folderOptions.value.find((option) => option.folderId === folderParentId.value)
+  return parent ? parent.path : '根目录（顶层）'
+})
 
 const EXPLORER_KEY = 'campus_notes_explorer_collapsed'
 const SIDE_KEY = 'campus_notes_side_collapsed'
@@ -230,14 +257,60 @@ async function handleDelete(payload: NoteDeletePayload) {
   }
 }
 
-async function handleCreateFolder() {
-  const name = await promptName('新建文件夹')
-  if (name === null) return
+function handleCreateFolder() {
+  folderName.value = ''
+  folderFormError.value = ''
+  // The current folder filter wins, then the open note's folder; a folder at
+  // the depth limit falls back to its nearest ancestor that can take a child.
+  folderParentId.value = resolveFolderParent(notes.folders, notes.newNoteFolderId)
+  folderDialogOpen.value = true
+}
+
+function closeFolderDialog() {
+  if (creatingFolder.value) return
+  folderDialogOpen.value = false
+}
+
+function handleFolderNameKeydown(event: KeyboardEvent) {
+  // Enter commits an IME candidate while composing; only submit after it.
+  if (event.isComposing) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    void submitCreateFolder()
+  }
+}
+
+async function submitCreateFolder() {
+  if (creatingFolder.value) return
+  const name = folderName.value.trim()
+  if (name.length < 1 || name.length > 50) {
+    folderFormError.value = '名称长度需为 1-50 个字符'
+    return
+  }
+  const parentId = folderParentId.value
+  const parent = folderOptions.value.find((option) => option.folderId === parentId)
+  if (parent && parent.depth >= MAX_FOLDER_DEPTH) {
+    folderFormError.value = '文件夹最多支持 5 层，请选择更上层的父文件夹'
+    return
+  }
+  if (
+    notes.folders.some(
+      (folder) => (folder.parentId ?? null) === parentId && folder.name === name,
+    )
+  ) {
+    folderFormError.value = '同一层级下已存在同名文件夹'
+    return
+  }
+  creatingFolder.value = true
+  folderFormError.value = ''
   try {
-    await notes.createFolder(name)
+    await notes.createFolder(name, parentId)
+    folderDialogOpen.value = false
     ElMessage.success('文件夹已创建')
   } catch (error) {
-    ElMessage.error(toErrorMessage(error, '操作失败，请稍后重试'))
+    folderFormError.value = toErrorMessage(error, '操作失败，请稍后重试')
+  } finally {
+    creatingFolder.value = false
   }
 }
 
@@ -524,6 +597,76 @@ onBeforeUnmount(() => {
     >
       <NoteExplorer v-bind="explorerProps" v-on="explorerListeners" />
     </el-drawer>
+
+    <el-dialog
+      v-model="folderDialogOpen"
+      title="新建文件夹"
+      width="min(92vw, 420px)"
+      class="folder-dialog"
+      :close-on-click-modal="!creatingFolder"
+      :close-on-press-escape="!creatingFolder"
+      :show-close="!creatingFolder"
+    >
+      <form class="folder-form" @submit.prevent="submitCreateFolder">
+        <label class="folder-field">
+          <span class="folder-field-label">文件夹名称</span>
+          <el-input
+            v-model="folderName"
+            class="folder-name-input"
+            placeholder="1-50 个字符"
+            maxlength="50"
+            show-word-limit
+            autofocus
+            :disabled="creatingFolder"
+            @input="folderFormError = ''"
+            @keydown="handleFolderNameKeydown"
+          />
+        </label>
+
+        <label class="folder-field">
+          <span class="folder-field-label">父文件夹</span>
+          <el-select
+            v-model="folderParentModel"
+            class="folder-parent-select"
+            placeholder="根目录（顶层）"
+            clearable
+            :disabled="creatingFolder"
+          >
+            <el-option
+              v-for="option in folderOptions"
+              :key="option.folderId"
+              :label="option.path"
+              :value="option.folderId"
+              :disabled="option.depth >= MAX_FOLDER_DEPTH"
+            >
+              <span
+                class="folder-option"
+                :style="{ paddingLeft: `${(option.depth - 1) * 14}px` }"
+              >
+                {{ option.path }}
+              </span>
+            </el-option>
+          </el-select>
+          <span class="folder-field-hint">
+            不选则创建在根目录；文件夹最多 5 层（根目录算第 1 层）
+          </span>
+        </label>
+
+        <p class="folder-target">
+          将创建在：<strong>{{ folderParentLabel }}</strong>
+        </p>
+        <p v-if="folderFormError" class="folder-form-error" role="alert">
+          {{ folderFormError }}
+        </p>
+
+        <div class="folder-dialog-actions">
+          <el-button :disabled="creatingFolder" @click="closeFolderDialog">取消</el-button>
+          <el-button type="primary" :loading="creatingFolder" @click="submitCreateFolder">
+            创建
+          </el-button>
+        </div>
+      </form>
+    </el-dialog>
   </AppLayout>
 </template>
 
@@ -742,6 +885,72 @@ onBeforeUnmount(() => {
 
 .explorer-drawer :deep(.el-drawer__body) {
   padding: 0;
+}
+
+/* ── 新建文件夹弹窗 ── */
+.folder-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.folder-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.folder-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cn-ink-2);
+}
+
+.folder-name-input,
+.folder-parent-select {
+  width: 100%;
+}
+
+.folder-field-hint {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--cn-ink-3);
+}
+
+.folder-target {
+  padding: 8px 10px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--cn-ink-2);
+  overflow-wrap: anywhere;
+  background: var(--cn-surface-2);
+  border-radius: var(--cn-r-sm);
+}
+
+.folder-target strong {
+  font-weight: 600;
+  color: var(--cn-ink);
+}
+
+.folder-form-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cn-red);
+}
+
+.folder-dialog-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.folder-option {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 1180px) {

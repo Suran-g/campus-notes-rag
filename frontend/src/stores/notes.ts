@@ -216,8 +216,11 @@ export const useNotesStore = defineStore('notes', () => {
     await loadNotes()
   }
 
-  async function createFolder(name: string) {
-    const created = await createFolderApi({ name, parentId: folderId.value })
+  // The caller may pick an explicit parent (including the root as null). When
+  // it does not, reuse the new-note rule: current folder filter, then the open
+  // note's folder, then the root — an open note is enough context to nest.
+  async function createFolder(name: string, parentId: string | null = newNoteFolderId.value) {
+    const created = await createFolderApi({ name, parentId })
     clearFilters()
     const result = await listFolders()
     folders.value = result.items

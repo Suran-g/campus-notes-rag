@@ -221,6 +221,31 @@ describe('NoteEditor', () => {
     expect(tagOptions.map((option) => option.props('label'))).toEqual(['Java', '算法'])
   })
 
+  it('shows folder paths so nested and same-named folders stay distinguishable', () => {
+    const nestedFolders: Folder[] = [
+      { folderId: 'f1', parentId: null, name: '生物' },
+      { folderId: 'f2', parentId: 'f1', name: '化学' },
+      { folderId: 'f3', parentId: null, name: '化学' },
+      { folderId: 'f4', parentId: 'f2', name: '实验' },
+    ]
+    const wrapper = mountEditor({ folders: nestedFolders, note: { ...note, folderId: 'f2' } })
+    const { folderSelect } = findSelects(wrapper)
+    const options = folderSelect.findAllComponents({ name: 'ElOption' })
+    const labels = options.map((option) => option.props('label'))
+
+    // Every folder is still listed exactly once.
+    expect(options.map((option) => option.props('value')).sort()).toEqual(['f1', 'f2', 'f3', 'f4'])
+    // Same-named folders are told apart by their full paths.
+    expect(labels).toContain('生物 / 化学')
+    expect(labels).toContain('化学')
+    expect(labels).toContain('生物 / 化学 / 实验')
+    // Children read after their parent, so the flat list still conveys hierarchy.
+    expect(labels.indexOf('生物')).toBeLessThan(labels.indexOf('生物 / 化学'))
+    expect(labels.indexOf('生物 / 化学')).toBeLessThan(labels.indexOf('生物 / 化学 / 实验'))
+    // The select still binds and saves the folder id, not the path.
+    expect(folderSelect.props('modelValue')).toBe('f2')
+  })
+
   it('emits save with the edited form values and current version', async () => {
     const wrapper = mountEditor()
     const { folderSelect, tagSelect } = findSelects(wrapper)

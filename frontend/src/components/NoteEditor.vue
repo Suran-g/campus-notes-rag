@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MdEditor, MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { sanitizeHtml } from '@/utils/markdown'
+import { buildFolderOptions } from '@/utils/folderOptions'
 import { workspace } from '@/state/workspace'
 import { theme } from '@/state/theme'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
@@ -58,6 +59,10 @@ const folderModel = computed({
     folderId.value = value ? value : null
   },
 })
+
+// The flat list carries each folder's depth and full path so nested folders
+// and same-named folders in different branches stay distinguishable.
+const folderOptions = computed(() => buildFolderOptions(props.folders))
 
 const canSave = computed(() => !!props.note && title.value.trim().length > 0 && !props.saving)
 const canDelete = computed(() => !!props.note && !props.saving)
@@ -246,11 +251,18 @@ onBeforeUnmount(() => {
             :disabled="saving"
           >
             <el-option
-              v-for="folder in folders"
-              :key="folder.folderId"
-              :label="folder.name"
-              :value="folder.folderId"
-            />
+              v-for="option in folderOptions"
+              :key="option.folderId"
+              :label="option.path"
+              :value="option.folderId"
+            >
+              <span
+                class="folder-option"
+                :style="{ paddingLeft: `${(option.depth - 1) * 14}px` }"
+              >
+                {{ option.path }}
+              </span>
+            </el-option>
           </el-select>
 
           <el-select
@@ -413,7 +425,15 @@ onBeforeUnmount(() => {
 }
 
 .folder-select {
-  width: 150px;
+  width: 200px;
+  max-width: 100%;
+}
+
+.folder-option {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tag-select {

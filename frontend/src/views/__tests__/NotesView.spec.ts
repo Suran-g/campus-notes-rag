@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { defineComponent, h, nextTick } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElDialog, ElMessage, ElMessageBox, ElSelect } from 'element-plus'
 import ElementPlus from 'element-plus'
 import NotesView from '@/views/NotesView.vue'
 import { deleteNote as deleteNoteApi, listFolders, listNotes, listTags } from '@/api/notes'
@@ -355,41 +355,187 @@ describe('NotesView explorer navigation', () => {
     expect(openNote).toHaveBeenCalledWith('n2')
   })
 
-  it('prompts for a folder name and creates it in the current folder', async () => {
-    const store = useNotesStore()
-    const createFolder = vi.spyOn(store, 'createFolder').mockResolvedValue({
-      folderId: 'f1',
-      parentId: null,
-      name: '高数',
-    })
-    const selectFolder = vi.spyOn(store, 'selectFolder')
-    vi.mocked(ElMessageBox.prompt).mockResolvedValue({ value: '高数' } as never)
-    const wrapper = mountView()
-    await flushPromises()
+})
 
-    emitCreateFolder(wrapper)
-    await flushPromises()
+describe('NotesView create folder dialog', () => {
+  const folderTree = [
+    { folderId: 'f1', parentId: null, name: '生物' },
+    { folderId: 'f2', parentId: 'f1', name: '化学' },
+    { folderId: 'f3', parentId: 'f2', name: '有机' },
+  ]
 
-    expect(ElMessageBox.prompt).toHaveBeenCalledWith(
-      '请输入名称',
-      '新建文件夹',
-      expect.objectContaining({ inputPlaceholder: '1-50 个字符' }),
-    )
-    expect(createFolder).toHaveBeenCalledWith('高数')
-    expect(selectFolder).not.toHaveBeenCalled()
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listFolders).mockResolvedValue({ items: folderTree })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(getRagSettings).mockResolvedValue(ragSettings)
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
   })
 
-  it('does not create a folder when the prompt is cancelled', async () => {
+  async function openDialog(wrapper: ReturnType<typeof mountView>) {
+    emitCreateFolder(wrapper)
+    await nextTick()
+    await flushPromises()
+  }
+
+  function createButton(wrapper: ReturnType<typeof mountView>) {
+    const button = wrapper
+      .findAll('.folder-dialog-actions button')
+      .find((item) => item.text().includes('创建'))
+    if (!button) throw new Error('create button not found')
+    return button
+  }
+
+  it("defaults the parent to the open note's folder and shows where it will be created", async () => {
     const store = useNotesStore()
-    const createFolder = vi.spyOn(store, 'createFolder')
-    vi.mocked(ElMessageBox.prompt).mockRejectedValue(new Error('cancel'))
+    store.selectedNote = { ...noteA, folderId: 'f2' }
     const wrapper = mountView()
     await flushPromises()
 
-    emitCreateFolder(wrapper)
+    await openDialog(wrapper)
+
+    expect(wrapper.find('.folder-form').exists()).toBe(true)
+    const parentSelect = wrapper.findComponent(ElSelect)
+    expect(parentSelect.props('modelValue')).toBe('f2')
+    expect(
+      parentSelect.findAllComponents({ name: 'ElOption' }).map((option) => option.props('label')),
+    ).toEqual(['生物', '生物 / 化学', '生物 / 化学 / 有机'])
+    expect(wrapper.find('.folder-target').text()).toContain('生物 / 化学')
+  })
+
+  it('prefers the current folder filter over the open note folder', async () => {
+    const store = useNotesStore()
+    store.selectedNote = { ...noteA, folderId: 'f2' }
+    store.folderId = 'f3'
+    const wrapper = mountView()
     await flushPromises()
 
+    await openDialog(wrapper)
+
+    expect(wrapper.findComponent(ElSelect).props('modelValue')).toBe('f3')
+    expect(wrapper.find('.folder-target').text()).toContain('生物 / 化学 / 有机')
+  })
+
+  it('creates under the chosen parent with a trimmed name and closes the dialog', async () => {
+    const store = useNotesStore()
+    store.selectedNote = { ...noteA, folderId: 'f2' }
+    const createFolder = vi.spyOn(store, 'createFolder').mockResolvedValue({
+      folderId: 'f9',
+      parentId: 'f1',
+      name: '生态',
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await openDialog(wrapper)
+
+    await wrapper.find('.folder-name-input input').setValue('  生态  ')
+    await wrapper.findComponent(ElSelect).vm.$emit('update:modelValue', 'f1')
+    await createButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(createFolder).toHaveBeenCalledWith('生态', 'f1')
+    expect(ElMessage.success).toHaveBeenCalledWith('文件夹已创建')
+    expect(wrapper.findComponent(ElDialog).props('modelValue')).toBe(false)
+  })
+
+  it('creates at the root when there is no folder context and lets the user clear the parent', async () => {
+    const store = useNotesStore()
+    const createFolder = vi.spyOn(store, 'createFolder').mockResolvedValue({
+      folderId: 'f9',
+      parentId: null,
+      name: '新分类',
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    await openDialog(wrapper)
+
+    const parentSelect = wrapper.findComponent(ElSelect)
+    expect(parentSelect.props('modelValue')).toBeNull()
+    expect(wrapper.find('.folder-target').text()).toContain('根目录（顶层）')
+
+    await wrapper.find('.folder-name-input input').setValue('新分类')
+    await createButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(createFolder).toHaveBeenCalledWith('新分类', null)
+  })
+
+  it('maps a cleared parent selection back to the root', async () => {
+    const store = useNotesStore()
+    store.selectedNote = { ...noteA, folderId: 'f2' }
+    const wrapper = mountView()
+    await flushPromises()
+    await openDialog(wrapper)
+
+    await wrapper.findComponent(ElSelect).vm.$emit('update:modelValue', '')
+    await nextTick()
+
+    expect(wrapper.findComponent(ElSelect).props('modelValue')).toBeNull()
+    expect(wrapper.find('.folder-target').text()).toContain('根目录（顶层）')
+  })
+
+  it('rejects an empty name and a duplicate name at the same level without calling the API', async () => {
+    const store = useNotesStore()
+    const createFolder = vi.spyOn(store, 'createFolder')
+    const wrapper = mountView()
+    await flushPromises()
+    await openDialog(wrapper)
+
+    await createButton(wrapper).trigger('click')
+    await nextTick()
+    expect(wrapper.find('.folder-form-error').text()).toContain('名称长度需为 1-50 个字符')
     expect(createFolder).not.toHaveBeenCalled()
+
+    await wrapper.find('.folder-name-input input').setValue('生物')
+    await createButton(wrapper).trigger('click')
+    await nextTick()
+    expect(wrapper.find('.folder-form-error').text()).toContain('同一层级下已存在同名文件夹')
+    expect(createFolder).not.toHaveBeenCalled()
+  })
+
+  it('starts one level up when the open note folder is already at the depth limit', async () => {
+    const deepFolders = ['一', '二', '三', '四', '五'].map((name, index) => ({
+      folderId: `l${index + 1}`,
+      parentId: index === 0 ? null : `l${index}`,
+      name,
+    }))
+    vi.mocked(listFolders).mockResolvedValue({ items: deepFolders })
+    const store = useNotesStore()
+    store.selectedNote = { ...noteA, folderId: 'l5' }
+    const wrapper = mountView()
+    await flushPromises()
+
+    await openDialog(wrapper)
+
+    const parentSelect = wrapper.findComponent(ElSelect)
+    expect(parentSelect.props('modelValue')).toBe('l4')
+    expect(wrapper.find('.folder-target').text()).toContain('一 / 二 / 三 / 四')
+    const options = parentSelect.findAllComponents({ name: 'ElOption' })
+    const deepest = options.find((option) => option.props('value') === 'l5')
+    expect(deepest?.props('disabled')).toBe(true)
+  })
+
+  it('closes without creating when cancelled', async () => {
+    const store = useNotesStore()
+    const createFolder = vi.spyOn(store, 'createFolder')
+    const wrapper = mountView()
+    await flushPromises()
+    await openDialog(wrapper)
+
+    await wrapper.find('.folder-name-input input').setValue('不创建')
+    const cancel = wrapper
+      .findAll('.folder-dialog-actions button')
+      .find((item) => item.text().includes('取消'))
+    await cancel!.trigger('click')
+    await nextTick()
+
+    expect(createFolder).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(ElDialog).props('modelValue')).toBe(false)
   })
 })
 

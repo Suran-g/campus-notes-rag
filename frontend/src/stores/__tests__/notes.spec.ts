@@ -697,6 +697,35 @@ describe('notes store', () => {
     expect(store.folderId).toBe('f2')
   })
 
+  it('createFolder falls back to the open note folder when no folder filter is set', async () => {
+    const created: Folder = { folderId: 'f2', parentId: 'f1', name: '英语' }
+    vi.mocked(createFolderApi).mockResolvedValue(created)
+    vi.mocked(listFolders).mockResolvedValue({ items: [folder, created] })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
+    const store = useNotesStore()
+    store.selectedNote = detail
+
+    await store.createFolder('英语')
+
+    expect(createFolderApi).toHaveBeenCalledWith({ name: '英语', parentId: 'f1' })
+    expect(store.folderId).toBe('f2')
+  })
+
+  it('createFolder respects an explicit parent, including a null root override', async () => {
+    const created: Folder = { folderId: 'f2', parentId: null, name: '英语' }
+    vi.mocked(createFolderApi).mockResolvedValue(created)
+    vi.mocked(listFolders).mockResolvedValue({ items: [folder, created] })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
+    const store = useNotesStore()
+    store.folderId = 'f1'
+    store.selectedNote = detail
+
+    await store.createFolder('英语', null)
+
+    expect(createFolderApi).toHaveBeenCalledWith({ name: '英语', parentId: null })
+    expect(store.folderId).toBe('f2')
+  })
+
   it('createTag posts the tag and refreshes tags', async () => {
     const created: Tag = { tagId: 't2', name: '算法' }
     vi.mocked(createTagApi).mockResolvedValue(created)
