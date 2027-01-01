@@ -1,7 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus, { ElMessage } from 'element-plus'
+import { createPinia, setActivePinia } from 'pinia'
 import SearchView from '@/views/SearchView.vue'
+import { useAuthStore } from '@/stores/auth'
 import type { RagSearchResponse, RagSearchResult } from '@/api/rag'
 
 const { searchNotes, push } = vi.hoisted(() => ({
@@ -17,10 +19,18 @@ const results: RagSearchResult[] = [
   { noteId: 'n2', title: '积分', heading: null, content: '牛顿-莱布尼茨公式', score: 0.5 },
 ]
 
+let pinia: ReturnType<typeof createPinia>
+
+function signIn(userId: string, username: string) {
+  const auth = useAuthStore()
+  auth.token = `token-${userId}`
+  auth.user = { userId, username, role: 'STUDENT' }
+}
+
 function mountView() {
   return mount(SearchView, {
     global: {
-      plugins: [ElementPlus],
+      plugins: [ElementPlus, pinia],
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
       },
@@ -38,11 +48,18 @@ function resultTitles(wrapper: ReturnType<typeof mountView>): string[] {
   return wrapper.findAll('.result-title').map((title) => title.text())
 }
 
+function recentItems(wrapper: ReturnType<typeof mountView>): string[] {
+  return wrapper.findAll('.recent-item').map((item) => item.text())
+}
+
 describe('SearchView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     // The recent-search history lives in localStorage; each case starts clean.
     localStorage.clear()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    signIn('user-a', 'alice')
     searchNotes.mockResolvedValue({ results })
     vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
   })
@@ -205,5 +222,88 @@ describe('SearchView', () => {
     expect(resultTitles(wrapper)).toEqual(['极限'])
     expect(wrapper.text()).toContain('共 1 条结果')
     expect(searchNotes).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores recent searches under the signed-in account key', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.query-input input').setValue('极限')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+
+    expect(recentItems(wrapper)).toEqual(['极限'])
+    expect(localStorage.getItem('campus_notes_recent_searches:user-a')).toBe(
+      JSON.stringify(['极限']),
+    )
+    // The old unscoped key must not be written anymore.
+    expect(localStorage.getItem('campus_notes_recent_searches')).toBeNull()
+  })
+
+  it('does not show account A history after logout and sign-in as account B', async () => {
+    const first = mountView()
+    await flushPromises()
+    await first.find('.query-input input').setValue('极限')
+    await findButton(first, '搜索').trigger('click')
+    await flushPromises()
+    expect(recentItems(first)).toEqual(['极限'])
+    first.unmount()
+
+    const auth = useAuthStore()
+    auth.logout()
+    expect(localStorage.getItem('campus_notes_recent_searches:user-a')).toBeNull()
+
+    signIn('user-b', 'bob')
+    const second = mountView()
+    await flushPromises()
+
+    expect(recentItems(second)).toEqual([])
+    expect(second.text()).toContain('还没有搜索记录')
+    expect(second.text()).not.toContain('极限')
+  })
+
+  it('clears account A history on logout, so signing back in starts empty', async () => {
+    const first = mountView()
+    await flushPromises()
+    await first.find('.query-input input').setValue('极限')
+    await findButton(first, '搜索').trigger('click')
+    await flushPromises()
+    first.unmount()
+
+    const auth = useAuthStore()
+    auth.logout()
+    signIn('user-a', 'alice')
+
+    const again = mountView()
+    await flushPromises()
+
+    expect(recentItems(again)).toEqual([])
+    expect(again.text()).toContain('还没有搜索记录')
+  })
+
+  it('reloads the history when the signed-in account changes without remounting', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('.query-input input').setValue('极限')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+    expect(recentItems(wrapper)).toEqual(['极限'])
+
+    useAuthStore().user = { userId: 'user-b', username: 'bob', role: 'STUDENT' }
+    await flushPromises()
+
+    expect(recentItems(wrapper)).toEqual([])
+    expect(wrapper.text()).toContain('还没有搜索记录')
+  })
+
+  it('ignores and removes the legacy unscoped history', async () => {
+    localStorage.setItem('campus_notes_recent_searches', JSON.stringify(['旧账号的私密问题']))
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(recentItems(wrapper)).toEqual([])
+    expect(wrapper.text()).not.toContain('旧账号的私密问题')
+    expect(localStorage.getItem('campus_notes_recent_searches')).toBeNull()
   })
 })

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { api } from '@/api/http'
 import { TOKEN_KEY } from '@/api/token'
 import { resetSessionState } from '@/stores/session'
+import { clearRecentSearches } from '@/utils/recentSearches'
 
 export interface CurrentUser {
   userId: string
@@ -78,6 +79,9 @@ export const useAuthStore = defineStore('auth', () => {
     setToken(null)
     user.value = null
     initialized.value = true
+    // Recent search keywords are private and live outside Pinia; remove every
+    // account's history so a shared browser cannot leak them after logout.
+    clearRecentSearches()
     // Drop every user-scoped store (notes, ...) so the next account never
     // sees content the previous one had open.
     resetSessionState()

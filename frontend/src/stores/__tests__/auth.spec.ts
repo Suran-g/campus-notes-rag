@@ -75,6 +75,20 @@ describe('auth store', () => {
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 
+  it('logout clears account-scoped recent searches but keeps unrelated preferences', () => {
+    localStorage.setItem('campus_notes_recent_searches:9', JSON.stringify(['极限']))
+    localStorage.setItem('campus_notes_recent_searches:10', JSON.stringify(['积分']))
+    localStorage.setItem('campus_notes_recent_searches', JSON.stringify(['legacy']))
+    localStorage.setItem('campus_notes_theme', 'dark')
+
+    useAuthStore().logout()
+
+    expect(localStorage.getItem('campus_notes_recent_searches:9')).toBeNull()
+    expect(localStorage.getItem('campus_notes_recent_searches:10')).toBeNull()
+    expect(localStorage.getItem('campus_notes_recent_searches')).toBeNull()
+    expect(localStorage.getItem('campus_notes_theme')).toBe('dark')
+  })
+
   it('logout clears the open note and the rest of the notes store', () => {
     const notes = useNotesStore()
     notes.selectedNote = {

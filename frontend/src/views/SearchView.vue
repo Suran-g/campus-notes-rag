@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Search, Setting } from '@element-plus/icons-vue'
@@ -8,9 +8,16 @@ import PageHeader from '@/components/PageHeader.vue'
 import { searchNotes } from '@/api/rag'
 import type { RagSearchResult } from '@/api/rag'
 import { toErrorMessage } from '@/utils/errors'
+import {
+  addRecentSearch,
+  readRecentSearches,
+  writeRecentSearches,
+} from '@/utils/recentSearches'
 import { formatScore } from '@/utils/score'
+import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
+const auth = useAuthStore()
 
 const query = ref('')
 const topK = ref(5)
@@ -27,41 +34,22 @@ const minScore = ref(0)
 // overwrite the results of the latest query.
 let latestRequest = 0
 
-/* ── 最近搜索：纯客户端，localStorage 记住最近几次查询 ── */
+/* ── 最近搜索：纯客户端，按账号写入 localStorage 的独立 key ── */
 
-const RECENT_KEY = 'campus_notes_recent_searches'
-const RECENT_LIMIT = 8
+const userId = computed(() => auth.user?.userId ?? null)
+const recentSearches = ref<string[]>(readRecentSearches(userId.value))
 
-function readRecentSearches(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
-    if (!Array.isArray(parsed)) return []
-    return parsed
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .slice(0, RECENT_LIMIT)
-  } catch {
-    // Storage unavailable or the payload is damaged: behave like an empty history.
-    return []
-  }
-}
-
-function writeRecentSearches(list: string[]) {
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list))
-  } catch {
-    // Failing to remember the history must never break searching.
-  }
-}
-
-const recentSearches = ref<string[]>(readRecentSearches())
+// Signing in as another account (or logging out while this view is alive) must
+// swap the list immediately, not only on the next full page load.
+watch(userId, (nextUserId, previousUserId) => {
+  if (nextUserId === previousUserId) return
+  recentSearches.value = readRecentSearches(nextUserId)
+})
 
 function rememberSearch(keyword: string) {
-  const next = [keyword, ...recentSearches.value.filter((item) => item !== keyword)].slice(
-    0,
-    RECENT_LIMIT,
-  )
+  const next = addRecentSearch(recentSearches.value, keyword)
   recentSearches.value = next
-  writeRecentSearches(next)
+  writeRecentSearches(userId.value, next)
 }
 
 // Refill and search in one step: the entry goes back into the box and the very
