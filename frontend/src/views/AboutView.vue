@@ -22,7 +22,8 @@ interface ArchitectureLayer {
   stack: string
 }
 
-const APP_VERSION = 'v0.0.1'
+// Single source of truth: `frontend/package.json` → Vite `define` → `__APP_VERSION__`.
+const APP_VERSION = `v${__APP_VERSION__}`
 
 const workspace = ref<HTMLElement | null>(null)
 
@@ -342,6 +343,10 @@ function jumpTo(id: string) {
 
           <div class="about-deps">
             <h2 id="about-dependencies" class="section-label">依赖与许可</h2>
+            <p class="dep-note">
+              版本取自 <code>frontend/package-lock.json</code> 与
+              <code>backend/pom.xml</code>；升级依赖时同步更新本表。
+            </p>
 
             <section class="dep-group">
               <h3 class="dep-title">前端依赖</h3>
@@ -618,6 +623,21 @@ function jumpTo(id: string) {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.dep-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--cn-ink-3);
+}
+
+.dep-note code {
+  padding: 1px 4px;
+  font-family: var(--cn-mono);
+  font-size: 11.5px;
+  background: var(--cn-surface-3);
+  border-radius: 4px;
 }
 
 .dep-group {

@@ -286,6 +286,12 @@ CI 里由 MySQL service 容器自动创建这个库。
 - 改接口、加配置、动表结构时，同一个 PR 里更新 `doc/` 下对应文档。
 - 上线前按 [05-deployment-ops.md](05-deployment-ops.md) 的安全清单过一遍：HTTPS、只暴露 80/443、数据库和后端不映射公网端口、备份可用；普通用户看不到内部 AI/Ollama 服务地址（`baseUrl` 仅 ADMIN 返回真实值）。
 
+## 版本号与依赖版本
+
+- 应用版本只在 [frontend/package.json](../frontend/package.json) 的 `version` 维护；`frontend/vite.config.ts` 在构建时把它注入为 `__APP_VERSION__`，关于页读取后显示为 `v<version>`，页面里不再手写版本号。
+- 发版时只改 `frontend/package.json` 的 `version`，并同步 `frontend/package-lock.json` 根条目的 `version`；关于页单元测试会校验渲染出的版本与 `package.json` 一致。
+- 关于页“依赖与许可”表是手写的，版本来源为 `frontend/package-lock.json`（实际安装版本）与 `backend/pom.xml`；升级依赖时在同一个 PR 更新该表与 `THIRD_PARTY_NOTICES.md`。
+
 ## 文档维护约定
 
 文档和代码一起进 PR，检查项：

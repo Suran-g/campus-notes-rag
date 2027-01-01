@@ -6,6 +6,7 @@ import AboutView from '@/views/AboutView.vue'
 import { api } from '@/api/http'
 import { TOKEN_KEY } from '@/api/token'
 import { useAuthStore } from '@/stores/auth'
+import packageJson from '../../../package.json'
 
 const push = vi.hoisted(() => vi.fn())
 
@@ -102,7 +103,10 @@ describe('AboutView', () => {
     const wrapper = await mountView()
 
     expect(wrapper.find('h1').text()).toBe('关于校园笔记')
-    expect(wrapper.text()).toContain('版本 v0.0.1')
+    // The About page must render the single version source, not a hand-written copy.
+    expect(wrapper.text()).toContain(`版本 v${packageJson.version}`)
+    expect(blockByHeading(wrapper, '版本信息').text()).toContain(`v${packageJson.version}`)
+    expect(`v${__APP_VERSION__}`).toBe(`v${packageJson.version}`)
     expect(blockByHeading(wrapper, '项目简介').text()).toContain(
       '基于 RAG 与双向链接笔记的校园个人知识管理系统',
     )
@@ -114,6 +118,15 @@ describe('AboutView', () => {
     expect(policy).toContain('MIT / Apache-2.0 / BSD')
     expect(policy).toContain('不新增 copyleft 依赖')
     expect(policy).toContain('THIRD_PARTY_NOTICES.md')
+  })
+
+  it('documents where the dependency table comes from', async () => {
+    const wrapper = await mountView()
+
+    expect(blockByHeading(wrapper, '依赖与许可').text()).toContain(
+      'frontend/package-lock.json',
+    )
+    expect(blockByHeading(wrapper, '依赖与许可').text()).toContain('backend/pom.xml')
   })
 
   it('lists the frontend runtime dependencies', async () => {
