@@ -147,18 +147,24 @@ body {
 
 /*
  * Phones (≤640px): the two floating buttons own the top-right corner
- * (12–56px from the top, 96px + 12px margin from the right edge), so page
- * headers that put their actions there need the same 56px of clearance the
- * notes page already gives its explorer bar.
+ * (12–56px from the top, 96px + 12px margin from the right edge), so every
+ * in-shell page head needs the same 56px of clearance the notes page already
+ * gives its explorer bar.
  *
- * Settings is the one that breaks without it: at 390px 「重建全部索引」 sits
- * entirely under the search button and cannot be tapped. Chat's 「清空对话」
- * loses its right third the same way. The head rules live in each view's
- * scoped stylesheet, so `!important` is needed here as well.
+ * Settings and chat are the ones with actions in that corner: at 390px
+ * 「重建全部索引」 sits entirely under the search button and cannot be tapped,
+ * and chat's 「清空对话」 loses its right third the same way. Search's query
+ * input starts right below its head, files' subtitle reaches into the strip and
+ * the graph canvas begins at the top of the body, so all three lose content
+ * under the buttons without the same reserve. The head rules live in each
+ * view's scoped stylesheet, so `!important` is needed here as well.
  */
 @media (max-width: 640px) {
   .app-body .settings-head,
-  .app-body .chat-head {
+  .app-body .chat-head,
+  .app-body .search-head,
+  .app-body .files-head,
+  .app-body .graph-head {
     padding-top: 56px !important;
   }
 }
