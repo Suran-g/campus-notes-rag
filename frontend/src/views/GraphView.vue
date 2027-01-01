@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Aim } from '@element-plus/icons-vue'
 import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { init, use } from 'echarts/core'
@@ -22,6 +23,7 @@ import {
   formatGraphTooltip,
 } from '@/utils/graph'
 import type { GraphTooltipParams } from '@/utils/graph'
+import { GRAPH_LAYOUT, computeGraphLayout } from '@/utils/graphLayout'
 
 use([GraphChart, TooltipComponent, SVGRenderer])
 
@@ -63,12 +65,30 @@ function readToken(name: string): string | undefined {
   return value || undefined
 }
 
+/**
+ * Size the bounded layout uses. The canvas element is authoritative once it has
+ * been laid out; the fallback only matters for the very first call in jsdom or
+ * before the container gets its box.
+ */
+function currentViewport(): { width: number; height: number } {
+  const container = chartContainer.value
+  const width = container?.clientWidth || chart.value?.getWidth?.() || 0
+  const height = container?.clientHeight || chart.value?.getHeight?.() || 0
+  if (width > 0 && height > 0) return { width, height }
+  return { width: 960, height: 560 }
+}
+
 function buildOption(data: GraphData): GraphOption {
   const degree = new Map<string, number>()
   for (const edge of data.edges) {
     degree.set(edge.sourceNoteId, (degree.get(edge.sourceNoteId) ?? 0) + 1)
     degree.set(edge.targetNoteId, (degree.get(edge.targetNoteId) ?? 0) + 1)
   }
+
+  const symbolSizes = data.nodes.map((node) =>
+    Math.min(44, 18 + (degree.get(node.noteId) ?? 0) * 2.5),
+  )
+  const layout = computeGraphLayout(currentViewport(), symbolSizes)
 
   const blue = readToken('--cn-blue')
   const purple = readToken('--cn-purple')
@@ -82,6 +102,11 @@ function buildOption(data: GraphData): GraphOption {
     tooltip: {
       trigger: 'item',
       confine: true,
+      // Long titles are truncated in the label; the tooltip must wrap instead of
+      // running past the right edge of a phone screen so the full title stays
+      // readable. `confine` keeps the wrapped box inside the canvas.
+      extraCssText:
+        'max-width: min(320px, calc(100vw - 32px)); white-space: normal; overflow-wrap: anywhere;',
       // ECharts 默认是浅色浮层，深色下要跟着 token 走。
       backgroundColor: surface,
       borderColor: line,
@@ -91,18 +116,28 @@ function buildOption(data: GraphData): GraphOption {
     series: [
       {
         type: 'graph',
-        layout: 'force',
+        // A bounded grid instead of the unbounded force simulation: every node
+        // and label stays inside the canvas on every viewport and never drifts.
+        layout: 'none',
         roam: true,
         draggable: true,
-        top: 56,
-        right: 56,
-        bottom: 56,
-        left: 56,
+        // The margins equal the bounding box of the computed node positions, so
+        // ECharts maps data coordinates to chart pixels 1:1. Labels extend past
+        // that box but stay inside the canvas; resetting roam returns here.
+        top: layout.margins.top,
+        right: layout.margins.right,
+        bottom: layout.margins.bottom,
+        left: layout.margins.left,
+        zoom: 1,
         label: {
-          show: true,
-          position: 'right',
-          distance: 6,
-          fontSize: 11,
+          show: layout.showLabels,
+          position: 'bottom',
+          distance: GRAPH_LAYOUT.labelGap,
+          width: layout.labelWidth > 0 ? layout.labelWidth : undefined,
+          overflow: 'truncate',
+          ellipsis: '…',
+          fontSize: layout.labelFontSize,
+          lineHeight: layout.labelLineHeight,
           color: inkMuted,
           formatter: '{b}',
         },
@@ -128,18 +163,16 @@ function buildOption(data: GraphData): GraphOption {
           label: { fontWeight: 'bold', color: ink },
           lineStyle: { color: purple, width: 2.5, opacity: 1 },
         },
-        force: {
-          repulsion: Math.min(5000, 1000 + data.nodes.length * 100),
-          edgeLength: [100, 220],
-          gravity: 0.03,
-          friction: 0.2,
-          initLayout: 'circular',
-        },
-        data: data.nodes.map((node) => ({
-          id: node.noteId,
-          name: node.title,
-          symbolSize: Math.min(44, 18 + (degree.get(node.noteId) ?? 0) * 2.5),
-        })),
+        data: data.nodes.map((node, index) => {
+          const position = layout.nodes[index]
+          return {
+            id: node.noteId,
+            name: node.title,
+            x: position?.x ?? 0,
+            y: position?.y ?? 0,
+            symbolSize: Math.max(4, position?.size ?? 18),
+          }
+        }),
         links: buildGraphLinks(data.edges),
       },
     ],
@@ -166,24 +199,43 @@ function handleChartHover(params: ECElementEvent) {
   if (noteId) selectedNoteId.value = noteId
 }
 
+/** Draw (or redraw) the current graph using the latest canvas size and theme. */
+function applyChartOption() {
+  chart.value?.setOption(buildOption(graph.value), { notMerge: true })
+}
+
+/**
+ * Reset zoom and pan and recompute the bounded layout for the current canvas.
+ * ECharts syncs roam changes back into the series' `center`/`zoom`, so a
+ * notMerge setOption restores the initial fitted view.
+ */
+function fitView() {
+  const instance = chart.value
+  if (!instance || graph.value.nodes.length === 0) return
+  instance.resize()
+  applyChartOption()
+}
+
 function handleResize() {
-  chart.value?.resize()
+  // Recompute cell sizes and label widths for the new canvas instead of only
+  // scaling the old layout; this is also the "fit" path after rotating a phone.
+  fitView()
 }
 
 // 颜色是 setOption 时读 token 得到的，主题切换后必须重画一次（节点 / 连线 / 标签 /
 // tooltip 才会跟着换）。`state/theme` 先落 `dark` class 再改响应式状态，所以这里读到的
 // 计算样式已经是新的。
 watch(isDark, () => {
-  chart.value?.setOption(buildOption(graph.value))
+  applyChartOption()
 })
 
 function renderChart() {
   if (!chartContainer.value || chart.value) return
   const instance = init(chartContainer.value, null, { renderer: 'svg' })
-  instance.setOption(buildOption(graph.value))
+  chart.value = instance
+  applyChartOption()
   instance.on('click', handleChartClick)
   instance.on('mouseover', handleChartHover)
-  chart.value = instance
 }
 
 async function loadGraph() {
@@ -225,7 +277,19 @@ onBeforeUnmount(() => {
     <div class="graph-workspace">
       <section class="graph-main">
         <div class="graph-head">
-          <PageHeader title="知识图谱" :subtitle="subtitle" />
+          <PageHeader title="知识图谱" :subtitle="subtitle">
+            <template #actions>
+              <el-button
+                link
+                type="primary"
+                :icon="Aim"
+                :disabled="!hasGraph"
+                @click="fitView"
+              >
+                适应视图
+              </el-button>
+            </template>
+          </PageHeader>
         </div>
 
         <main v-loading="loading" class="graph-body">
@@ -248,6 +312,7 @@ onBeforeUnmount(() => {
             <li><i class="legend-dot" aria-hidden="true"></i>节点大小随引用数变化</li>
             <li><span class="legend-mark">→</span>箭头：引用者 → 被引用者</li>
             <li><span class="legend-mark">⇄</span>双向引用以两条曲线区分</li>
+            <li><span class="legend-mark">⌖</span>滚轮缩放、拖动平移，可用“适应视图”复位</li>
           </ul>
         </section>
 

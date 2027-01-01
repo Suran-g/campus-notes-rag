@@ -70,6 +70,35 @@ function compactText(wrapper: ReturnType<typeof mountView>) {
   return wrapper.text().replace(/\s+/g, '')
 }
 
+interface GraphSeriesLike {
+  layout: string
+  force?: unknown
+  roam: boolean
+  draggable: boolean
+  label: {
+    show: boolean
+    position: string
+    overflow: string
+    width?: number
+    ellipsis?: string
+  }
+  data: Array<{ id: string; name: string; x: number; y: number; symbolSize: number }>
+  links: unknown[]
+}
+
+interface GraphOptionLike {
+  series: GraphSeriesLike[]
+  tooltip: { formatter: (params: unknown) => string; extraCssText?: string }
+}
+
+/** The option handed to the latest setOption call of the fake ECharts instance. */
+function lastOption(): GraphOptionLike {
+  const calls = chart.setOption.mock.calls
+  const call = calls[calls.length - 1]
+  if (!call) throw new Error('setOption was not called')
+  return call[0] as GraphOptionLike
+}
+
 describe('GraphView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -120,6 +149,7 @@ describe('GraphView', () => {
     expect(wrapper.text()).toContain('0 篇笔记 · 0 条链接')
     expect(wrapper.text()).toContain('暂无笔记')
     expect(init).not.toHaveBeenCalled()
+    expect(findButton(wrapper, '适应视图').attributes('disabled')).toBeDefined()
   })
 
   it('shows the load failure and reloads on retry', async () => {
@@ -216,5 +246,90 @@ describe('GraphView', () => {
 
     expect(chart.setOption).toHaveBeenCalledTimes(2)
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('lays out nodes in bounds with truncated labels instead of a force layout', async () => {
+    const longTitle = '英语作文范文与常用句型汇总及写作模板整理——四级六级考研通用版'
+    getGraph.mockResolvedValue({
+      nodes: [
+        { noteId: 'n1', title: longTitle, folderId: null },
+        { noteId: 'n2', title: '高等数学第一章笔记', folderId: null },
+        { noteId: 'n3', title: '极限的定义与性质', folderId: null },
+        { noteId: 'n4', title: '线性代数复习提纲', folderId: null },
+        { noteId: 'n5', title: '大学英语作文范文', folderId: null },
+        { noteId: 'n6', title: '概率论与数理统计', folderId: null },
+      ],
+      edges: [
+        { sourceNoteId: 'n1', targetNoteId: 'n2' },
+        { sourceNoteId: 'n1', targetNoteId: 'n3' },
+        { sourceNoteId: 'n2', targetNoteId: 'n3' },
+        { sourceNoteId: 'n3', targetNoteId: 'n2' },
+        { sourceNoteId: 'n4', targetNoteId: 'n5' },
+        { sourceNoteId: 'n5', targetNoteId: 'n6' },
+        { sourceNoteId: 'n6', targetNoteId: 'n4' },
+      ],
+    })
+    mountView()
+    await flushPromises()
+
+    const option = lastOption()
+    const series = option.series[0]!
+    expect(series.layout).toBe('none')
+    expect(series.force).toBeUndefined()
+    expect(series.roam).toBe(true)
+    expect(series.draggable).toBe(true)
+    expect(series.label).toMatchObject({ show: true, position: 'bottom', overflow: 'truncate' })
+    expect(series.label.width).toBeGreaterThanOrEqual(48)
+    expect(series.label.width).toBeLessThanOrEqual(160)
+    expect(series.data).toHaveLength(6)
+    expect(series.links).toHaveLength(7)
+
+    // jsdom has no layout box, so the view falls back to 960x560; every node
+    // must sit inside that canvas rather than at an unbounded force position.
+    for (const node of series.data) {
+      expect(node.x).toBeGreaterThanOrEqual(0)
+      expect(node.x).toBeLessThanOrEqual(960)
+      expect(node.y).toBeGreaterThanOrEqual(0)
+      expect(node.y).toBeLessThanOrEqual(560)
+      expect(node.symbolSize).toBeGreaterThan(0)
+    }
+
+    // Long tooltips wrap inside the viewport instead of running off a phone screen.
+    expect(option.tooltip.extraCssText).toContain('max-width')
+    expect(option.tooltip.extraCssText).toContain('white-space: normal')
+
+    // The label is truncated, but the hover tooltip still shows the full title.
+    const tooltip = option.tooltip.formatter({
+      dataType: 'node',
+      data: { id: 'n1', name: longTitle },
+    })
+    expect(tooltip).toContain(longTitle)
+  })
+
+  it('offers a fit-view action that resizes and redraws the fitted layout', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(chart.setOption).toHaveBeenCalledTimes(1)
+
+    await findButton(wrapper, '适应视图').trigger('click')
+    await flushPromises()
+
+    expect(chart.resize).toHaveBeenCalledTimes(1)
+    expect(chart.setOption).toHaveBeenCalledTimes(2)
+    expect(chart.setOption.mock.calls[1]![1]).toEqual({ notMerge: true })
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('recomputes the bounded layout after a window resize', async () => {
+    mountView()
+    await flushPromises()
+    expect(chart.setOption).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+
+    expect(chart.resize).toHaveBeenCalledTimes(1)
+    expect(chart.setOption).toHaveBeenCalledTimes(2)
+    expect(chart.setOption.mock.calls[1]![1]).toEqual({ notMerge: true })
   })
 })
